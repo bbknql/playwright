@@ -3554,6 +3554,13 @@ def dns_answers_text(dns_log: Sequence[Dict[str, Any]], host: str) -> str:
         at = "at +%.0f ms" % ((float(record["arrived_wall"]) - origin) * 1000.0) if origin is not None and isinstance(record.get("arrived_wall"), (int, float)) else "at an unknown time"
         held = "" if "held" not in record else ", held %.0f ms" % (float(record["held"]) * 1000.0)
         parts.append("%s asked %s, %s%s" % (kind, at, "never answered" if took is None else "answered after %.0f ms" % (took * 1000.0), held))
+    for record in dns_log:      # the HTTPS question of the name (either form of it) is held by the lab too (``_dualstack_latency``), and what released it (the accept of a connection of the client, or the guard) is what a lab that blocked a run is told by
+        if record.get("type") != heorder.HTTPS_TYPE or heorder.https_owner(str(record.get("name", ""))) != host:
+            continue
+        took = heorder.answered_after(record)
+        at = "at +%.0f ms" % ((float(record["arrived_wall"]) - origin) * 1000.0) if origin is not None and isinstance(record.get("arrived_wall"), (int, float)) else "at an unknown time"
+        held = "" if "held" not in record else ", held %.0f ms" % (float(record["held"]) * 1000.0)
+        parts.append("%s asked %s, %s%s, released_on %s" % (heorder.HTTPS_TYPE, at, "never answered" if took is None else "answered after %.0f ms" % (took * 1000.0), held, record.get("released_on", "not said")))
     return "; ".join(parts)
 
 

@@ -239,7 +239,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     diagnostic = prove_the_dns(windows, dns_log, description["windows"], say, dns_server.flush) if platform == WINDOWS else {}
     out, ports_file = work / "services", work / "services-ports.json"
     _start(stack, "services", server_prefix, [sys.executable, str(SERVICES_SCRIPT), "serve", "--out", str(out), "--ports-file", str(ports_file), "--namespace", server_ns, "--latency", str(network)] + extra_services, work)
-    _start(stack, "echo", server_prefix, lab.echo_argv(work / "echo-log.jsonl", work / "echo-port.json"), work)
+    _start(stack, "echo", server_prefix, lab.echo_argv(work / "echo-log.jsonl", work / "echo-port.json", network), work)
     published = _read_ports(ports_file)
     trap_log: Optional[Path] = None
     if platform == LINUX:

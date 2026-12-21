@@ -659,8 +659,9 @@ def dns_argv(namespace: str, log: Path, latency: Optional[Path] = None, families
     return argv
 
 
-def echo_argv(log: Path, ports_file: Path) -> List[str]:
-    return [sys.executable, str(ECHO_SCRIPT), "serve", "--log", str(log), "--ports-file", str(ports_file)]
+def echo_argv(log: Path, ports_file: Path, latency: Optional[Path] = None) -> List[str]:
+    """The command of the echo process. ``latency``: the profile file of the lab's network, so the echo tells each connection it accepts to the lab's DNS (``_dualstack_echo``)."""
+    return [sys.executable, str(ECHO_SCRIPT), "serve", "--log", str(log), "--ports-file", str(ports_file)] + (["--latency", str(latency)] if latency is not None else [])
 
 
 def held_addresses(families: Sequence[int] = ALL_FAMILIES) -> List[Tuple[int, str]]:

@@ -1342,8 +1342,10 @@ class PlainSiteServer:
     ``path`` and the whole ``query``): a connection the browser opens ahead of a request is in the record with no request after it. The port of ``plain`` serves no other name, so every ``accept`` of it is a connection to ``pre.test``. With ``headers`` the record of a ``request`` also holds ``line`` and ``headers`` (``request_lines``): the page on port 80 (``page-80``) is made so."""
 
     def __init__(self, name: str, sockets: Dict[Tuple[str, str], socket.socket], record: Callable[[Dict[str, Any]], None], failed: Callable[[str, BaseException], None], pre_port: Optional[int] = None,
-                 workers: Optional[lab.Workers] = None, headers: bool = False) -> None:
+                 workers: Optional[lab.Workers] = None, headers: bool = False, accepts: Optional[Accepts] = None) -> None:
         self.name, self._record, self._pre_port, self._headers = name, record, pre_port, headers
+        #: Where each connection the site accepts is told to the lab's DNS (``_dualstack_latency.Accepts``, as ``SiteServer`` does): the negative HTTPS answer of a held name of a plain page waits for it too.
+        self._accepts = accepts
         listeners = [s for (_a, kind), s in sockets.items() if kind == "tcp"]
         self.port: int = listeners[0].getsockname()[1]
         self._connections = itertools.count(1)
@@ -1353,6 +1355,11 @@ class PlainSiteServer:
         conn = next(self._connections)
         source = _unmapped(peer[0])
         self._record({"service": self.name, "event": "accept", "transport": "tcp", "family": family_of(source), "conn": conn, "port": self.port, "client": lab.client_of_source(source), "source": source})
+        if self._accepts is not None:
+            try:
+                self._accepts.record(lab.client_of_source(source), family_of(source))
+            except OSError:
+                pass      # the connection is served all the same: the answer that waited for it goes when its guard runs out, and its record says so (``released_on`` ``guard``)
         return conn
 
     def _serve(self, connection: socket.socket, peer: Tuple[Any, ...], _track: Track, conn: int) -> None:
@@ -1543,6 +1550,10 @@ class Services:
     def ca_bundle(self) -> Path:
         return self.out / CA_BUNDLE_NAME
 
+    def _accepts_of_the_network(self) -> Optional[Accepts]:
+        """The channel in which the services tell the lab's DNS each connection they accept (``None``: the lab has no network profile, nobody waits for one)."""
+        return self.latency.accepts if self.latency is not None else None
+
     @property
     def errors(self) -> List[Tuple[str, BaseException]]:
         """The connections that ended in an exception (a handshake the client refused, a reset), service by service: read by the tests, recorded in the log of the services too."""
@@ -1577,20 +1588,20 @@ class Services:
             echo_cert = self.authority.issue("echo", sorted(named), plan.echo)
             mozilla_cert = self.authority.issue("mozilla", list(mozilla.hosts()), plan.mozilla) if plan.mozilla else None
             if plan.plain_port is not None:
-                plain = PlainSiteServer("plain", self._open(plan.site, ("tcp",), plan.plain_port), self._record, self._failed, workers=self._workers)
+                plain = PlainSiteServer("plain", self._open(plan.site, ("tcp",), plan.plain_port), self._record, self._failed, workers=self._workers, accepts=self._accepts_of_the_network())
                 self._parts.append(plain)
                 self.ports["plain"] = plain.port
-                page = PlainSiteServer("plain-page", self._open(plan.site, ("tcp",), plan.plain_page_port), self._record, self._failed, plain.port, self._workers)
+                page = PlainSiteServer("plain-page", self._open(plan.site, ("tcp",), plan.plain_page_port), self._record, self._failed, plain.port, self._workers, accepts=self._accepts_of_the_network())
                 self._parts.append(page)
                 self.ports["plain-page"] = page.port
             if plan.page_80_port is not None:
-                page_80 = PlainSiteServer(PAGE_80_SERVICE, self._open(plan.site, ("tcp",), plan.page_80_port), self._record, self._failed, workers=self._workers, headers=True)
+                page_80 = PlainSiteServer(PAGE_80_SERVICE, self._open(plan.site, ("tcp",), plan.page_80_port), self._record, self._failed, workers=self._workers, headers=True, accepts=self._accepts_of_the_network())
                 self._parts.append(page_80)
                 self.ports[PAGE_80_SERVICE] = page_80.port
             for name, port in (("site", plan.site_port), ("hint", plan.hint_port)):
                 if port is None:
                     continue
-                site = SiteServer(name, self._open(plan.site, ("tcp", "udp"), port), *site_cert, self._record, self._failed, self._idle, self._workers, self.latency.accepts if self.latency is not None else None)
+                site = SiteServer(name, self._open(plan.site, ("tcp", "udp"), port), *site_cert, self._record, self._failed, self._idle, self._workers, self._accepts_of_the_network())
                 self.sites[name] = site
                 self._parts.append(site)
                 self.ports[name] = site.port

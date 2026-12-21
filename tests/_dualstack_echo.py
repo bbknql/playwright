@@ -1,11 +1,14 @@
 """The echo server of the dual-stack lab: an HTTP server that answers with the family the client arrived with.
 
-    python tests/_dualstack_echo.py serve --log FILE [--ports-file FILE]
+    python tests/_dualstack_echo.py serve --log FILE [--ports-file FILE] [--latency FILE]
 
 One listening socket on the IPv6 wildcard with IPV6_V6ONLY off, so an IPv4 client and an IPv6 client reach the same socket (an IPv4 client appears as an IPv4-mapped address, and counts
 as 4). ``GET /family`` answers ``{"family": 4}`` or ``{"family": 6}`` as text/plain (a page of JSON would be drawn by the browser's JSON viewer, and the probe reads the text), with
 ``Access-Control-Allow-Origin: *``. Any other path is a 404 with an empty body. The record (``--log``, one JSON object per line) holds the family and the path of each request and never
 the client's address. The port is chosen by the system (port 0) and published: the server writes ``{"port": N}`` to ``--ports-file`` and prints it, then prints ``READY`` alone on a line once it is listening.
+
+With ``--latency`` (the profile file of the lab's network, the one the lab's DNS and the services read) each connection the server accepts is told to the lab's DNS, as the sites tell theirs
+(``_dualstack_latency.Accepts``, ``SiteServer._tell_accepted``): the negative HTTPS answer of a name that the lab holds until a connection of its client is accepted is released by that event, never by its guard of ten seconds.
 
 Reusable: :func:`family_of` is the one place that turns a peer address into 4 or 6, and :class:`EchoServer` is the socket and the handler.
 """
@@ -23,6 +26,7 @@ from typing import Any, Optional, Sequence, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _dualstack_lab as lab  # noqa: E402
+from _dualstack_latency import Accepts  # noqa: E402
 
 FAMILY_PATH = "/family"
 #: How long ``server_close`` waits for an idle worker to end: a bound for a worker that is stuck, never the pace of one that works.
@@ -72,8 +76,10 @@ class EchoServer(HTTPServer):
     address_family = socket.AF_INET6
     allow_reuse_address = True
 
-    def __init__(self, port: int, log: Optional[lab.JsonLog]) -> None:
+    def __init__(self, port: int, log: Optional[lab.JsonLog], accepts: Optional[Accepts] = None) -> None:
         self._log = log
+        #: Where each connection the server accepts is told to the lab's DNS (``_dualstack_latency.Accepts``); None tells nobody.
+        self._accepts = accepts
         self._workers = lab.Workers("echo", lab.note_to_stderr)
         self._workers.start()
         try:
@@ -83,7 +89,16 @@ class EchoServer(HTTPServer):
             raise
 
     def process_request(self, request: Any, client_address: Tuple[Any, ...]) -> None:
+        self._tell_accepted(client_address[0])
         self._workers.run(self._process_request_in_worker, "echo-request", request, client_address)
+
+    def _tell_accepted(self, peer: str) -> None:
+        """The connection from ``peer`` was accepted: the lab's DNS, another process, may send the answer that waits for it. Before anything is read from the connection, as the sites do."""
+        if self._accepts is not None:
+            try:
+                self._accepts.record(lab.client_of_source(peer), family_of(peer))
+            except OSError:
+                pass      # the connection is served all the same: the answer that waited for it goes when its guard runs out, and its record says so (``released_on`` ``guard``)
 
     def _process_request_in_worker(self, request: Any, client_address: Tuple[Any, ...]) -> None:
         """What ``socketserver.ThreadingMixIn.process_request_thread`` does."""
@@ -114,8 +129,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     serve.add_argument("--log", type=Path, required=True)
     serve.add_argument("--port", type=int, default=0, help="0 (the default): the system chooses, and the port is published")
     serve.add_argument("--ports-file", type=Path, help="write {\"port\": N} here before READY")
+    serve.add_argument("--latency", type=Path, help="the profile file of the lab's network: each connection accepted is told to the lab's DNS through the folder derived from it")
     args = parser.parse_args(argv)
-    server = EchoServer(args.port, lab.JsonLog(args.log))
+    server = EchoServer(args.port, lab.JsonLog(args.log), Accepts(args.latency) if args.latency is not None else None)
     port = server.server_address[1]
     if args.ports_file is not None:
         args.ports_file.write_text(json.dumps({"port": port}) + "\n", encoding="utf-8")
