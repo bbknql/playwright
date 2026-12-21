@@ -4244,5 +4244,12 @@
   "fix": "oss-invisible/playwright@951871995c400ea999f6ee2d88db11279267fecc",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_plain_servers_of_the_dualstack_lab_tell_their_accepts_to_the_dns.py::test_the_echo_tells_each_connection_it_accepts_to_the_channel_of_the_network",
+  "defect": "the plain servers of the dual-stack lab (the echo of run_plain and PlainSiteServer) did not tell the connections they accept to the lab's DNS, so the negative HTTPS answer the network holds for a name waited for its guard (10 s) and not for the accept: retail read IPv4 where the lab declared IPv6 and the cell e2e-plain-http-connect-refused (run 50727996117, job 156549856577) read 'retail was outside the conditions of the lab' without the HTTPS record in the text; the plain servers now write the accept into the channel of the network and the text of the lab error has the HTTPS record with held and released_on",
+  "fix": "oss-invisible/playwright@8a6236b1c0be9ff6a3bc87ad7f3a72088eb98acd",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
