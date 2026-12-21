@@ -4434,5 +4434,27 @@
   "fix": "oss-invisible/playwright@8fb98e159657a94586355dfdafa3e73095256333",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_browser_that_prepares_the_trust_model_ends_by_quit_and_not_by_kill.py::test_on_linux_the_model_of_roots_is_made_by_certutil_and_no_browser_starts",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "in the dualstack e2e on Linux prepare_trust_model opened a retail Firefox, imported lab-trust.pem and closed it; the retail browser crashed at its end (-11) in about 1 preparation in 100 (runs 50869653072 and 50877991670: the retail browser that imported the roots of lab-trust.pem ended with code -11); on Linux the databases are now made by NSS (certutil) with no browser; the test is red on the old code (no run_certutil, a browser starts) and green on the fix",
+  "fix": "oss-invisible/playwright@6c6e1096b3b1107f418d8ffc6e7c3ee7e695bad0",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_browser_that_prepares_the_trust_model_ends_by_quit_and_not_by_kill.py::test_run_as_root_the_hard_core_limit_is_lifted_too_so_that_a_crash_leaves_a_core",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the dualstack job runs as root with the hard core limit at 0 on the runner and lift_the_core_limit_of_the_session raised only the soft limit to the hard one (0), so a browser that crashed left no core to read; as root the hard limit is lifted too; the test is red on the old code (setrlimit got (0, 0) and not (-1, -1)) and green on the fix",
+  "fix": "oss-invisible/playwright@6c6e1096b3b1107f418d8ffc6e7c3ee7e695bad0",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
