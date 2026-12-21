@@ -2799,7 +2799,7 @@ jobs:
           suite = root if root.tag == "testsuite" else root.find("testsuite")
           counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
           print(counts)
-          sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          sys.exit(0 if counts == {"tests": 4, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
       # A new context behind a proxy finds its DoH connection open, once for the system (the entry `extras-b`): tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py, a file of the row
       # wrapper.e2e.doh, which no other job of this file runs. Four cases for each of an HTTP, an HTTPS and a SOCKS5 proxy of the lab: ours in a context with a proxy of its own, ours in a context under the launch proxy,
@@ -3139,7 +3139,7 @@ jobs:
           suite = root if root.tag == "testsuite" else root.find("testsuite")
           counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
           print(counts)
-          sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          sys.exit(0 if counts == {"tests": 4, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
       # A new context behind a proxy finds its DoH connection open, once for the system (second part): tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py, a file of the row
       # wrapper.e2e.doh, which no other job of this file runs. Four cases for each of an HTTP, an HTTPS and a SOCKS5 proxy of the lab: ours in a context with a proxy of its own, ours in a context under the launch proxy,
