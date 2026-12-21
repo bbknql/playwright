@@ -147,14 +147,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   credential as the browser does for its own connection to that server.
 
 ### Known limits
-- **Open defect.** Behind a proxy that receives names (HTTP, HTTPS, and SOCKS5 on a road that takes names only), a connection waits for the session's own DNS lookup; a page reads a DNS phase of about 13 to 28 ms, where a retail Firefox through the same proxy reads a phase of zero length (the cells `socks5-names-only`, `http-names-only`, `names-only-literal` and `connect-5s-contexts` of `tests/test_dualstack_matrix_e2e.py` measure it).
-  A phase of that length is read when the wait for the lookup falls in the DNS phase. In other runs the page reads no DNS phase
+- **Known difference.** Behind a proxy that receives names (HTTP, HTTPS, and SOCKS5 on a road that takes names only), the browser looks a new
+  name up with the session's own DNS before it connects, and a page reads a DNS phase, as on a home connection: about 13 to 28 ms in the lab,
+  where a retail Firefox through the same proxy does no lookup and reads a phase of zero length. This is meant. Every new name waits for that
+  lookup (the cells `socks5-names-only`, `http-names-only`, `names-only-literal` and `connect-5s-contexts` of
+  `tests/test_dualstack_matrix_e2e.py` measure it).
+  stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
+- **Open defect.** Behind such a proxy, in some runs the connection waits for the lookup and the page reads no DNS phase
   (`domainLookupStart` and `domainLookupEnd` equal `fetchStart`): behind an HTTP proxy a retail Firefox then differs, because it reads a
   phase of zero length at `connectStart` (cells `http-names-only` and `connect-5s-contexts`). The fix is planned for 0.66.0.
 - **Open defect.** Behind a proxy that takes names only, a resource written as an IP address does not load, where a user at home loads
   it; a retail Firefox through the same proxy does not load it either (cell `names-only-literal` of `tests/test_dualstack_matrix_e2e.py`).
 - **Known difference.** Behind a proxy that receives names, two resolvers answer for one name: the session's own DNS-over-HTTPS lookup through the proxy and the proxy itself, which
-  resolves the name to connect. This is measured on the cells of a proxy that takes names only (`tests/test_dualstack_matrix_e2e.py`), and it is the choice described in the entry below.
+  resolves the name to connect. The authoritative DNS server of the site can therefore see two resolvers. This is measured on the cells of a proxy that takes names only (`tests/test_dualstack_matrix_e2e.py`), and it is the choice described in the entry below.
   stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
 - **Open defect, not measured.** Behind a proxy that receives names, the proxy chooses the family of a name with both families, where a
   user at home on a dual-stack line races the two; the proxy's answer chooses the server reached, and the connect time holds the proxy's
