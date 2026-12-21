@@ -167,6 +167,12 @@ def test_a_first_startup_run_that_did_not_read_the_event_is_a_problem_of_the_ref
     assert len(judge(http525.CELL_ID, record(33.8), found).reference_problems) == 1
 
 
+@pytest.mark.parametrize("cell_id", dl.DEADLINE_CELLS)
+def test_the_retail_reference_of_each_cell_of_the_deadline_starts_with_first_startup(cell_id):
+    # the launch of ours waits for the first Nimbus update, so the meter R is a retail started the same way (and the record of that run says how its wait ended): a cell that loses the flag reads two different works
+    assert m.cell_by_id(cell_id).ref_outcome.first_startup is True
+
+
 def test_not_measured_when_ours_has_no_launch_reading():
     result = judge(http525.CELL_ID, record(None), record(3.0))
     assert columns(result) == ["launch.deadline"] and result.differences[0].unmeasured and cells.UNMEASURED in result.differences[0].signature
