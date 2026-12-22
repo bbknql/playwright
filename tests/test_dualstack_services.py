@@ -350,10 +350,10 @@ def test_the_dns_answers_a_aaaa_and_https_over_udp_and_the_rest_as_it_did():
 
 def test_the_dns_leaves_no_thread_alive_the_moment_stop_returns():
     """On Linux ``close`` leaves a thread blocked in ``recvfrom`` or ``accept`` where it is: ``stop`` must wake the loops and the connections, and wait for them."""
-    before = {t.ident for t in threading.enumerate()}
+    before = set(threading.enumerate())
     server = dns.ZoneServer([LOOP4], 0, services.build_zone(), None, "unit")
     server.start()
-    started = [t for t in threading.enumerate() if t.ident not in before]
+    started = [t for t in threading.enumerate() if t not in before]
     workers = [t for t in started if t.name.startswith("lab-dns-worker-")]
     loops = [t for t in started if t not in workers]
     assert len(workers) == lab.WORKERS, "the %d workers of the pool were expected, named lab-dns-worker-N: %s" % (lab.WORKERS, [t.name for t in started])
@@ -367,9 +367,9 @@ def test_the_dns_leaves_no_thread_alive_the_moment_stop_returns():
         stream.sendall(struct.pack(">H", len(query)) + query)
         size = struct.unpack(">H", _read_stream(stream, 2))[0]
         assert read_message(_read_stream(stream, size))[0] == 0
-        assert len([t for t in threading.enumerate() if t.ident not in before]) == len(started), "the connection must be served by a worker that was there: it adds no thread"
+        assert len([t for t in threading.enumerate() if t not in before]) == len(started), "the connection must be served by a worker that was there: it adds no thread"
         server.stop()
-        alive = sorted(t.name for t in threading.enumerate() if t.ident not in before)
+        alive = sorted(t.name for t in threading.enumerate() if t not in before)
     assert alive == [], "threads of the DNS still alive the moment stop returned: %s" % alive
 
 
@@ -871,10 +871,10 @@ def test_no_address_is_written_as_text_in_the_services():
 
 def test_every_thread_and_socket_of_the_services_is_closed_after_stop(tmp_path):
     _need_ipv6_loopback()
-    before = {t.ident for t in threading.enumerate()}
+    before = set(threading.enumerate())
     group = services.Services(services.loopback_plan(), tmp_path / "services", namespace="closing")
     ports = group.start()
-    started = {t.name for t in threading.enumerate() if t.ident not in before}
+    started = {t.name for t in threading.enumerate() if t not in before}
     assert any(name.startswith("dsrv-site-quic") for name in started) and any(name.startswith("dsrv-stun") for name in started), "the services started no threads of their own: %s" % sorted(started)
     h2_request(LOOP4, ports["site"], group.ca_bundle, "GET", "/family")
     idle = socket.create_connection((LOOP6, ports["site"]), timeout=DEAD_MAN)        # a connection that sends nothing, as a browser's speculative one
@@ -885,8 +885,8 @@ def test_every_thread_and_socket_of_the_services_is_closed_after_stop(tmp_path):
     finally:
         idle.close()
     assert survivors == [], "threads that outlived the close: %s" % survivors
-    assert wait_until(lambda: not [t for t in threading.enumerate() if t.ident not in before], DEAD_MAN, lambda: time.sleep(0.05)), \
-        "threads of the services still alive after stop: %s" % [t.name for t in threading.enumerate() if t.ident not in before]
+    assert wait_until(lambda: not [t for t in threading.enumerate() if t not in before], DEAD_MAN, lambda: time.sleep(0.05)), \
+        "threads of the services still alive after stop: %s" % [t.name for t in threading.enumerate() if t not in before]
     for service in ("site", "hint", "doh", "echo"):
         with pytest.raises(OSError):
             socket.create_connection((LOOP4, ports[service]), timeout=DEAD_MAN).close()
