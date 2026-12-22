@@ -13,7 +13,8 @@ The handler of `updateSubscription` is held until the click has ENTERED a handle
 the subscription HOLDS the click (new code: `Turns.wait`, put in the way of the test when the class exists). Nothing is slept on: each wait is
 bound by `GUARD_S`, which only keeps a hang from lasting, and a bound that runs out is a red that says BLOCKED, never the verdict on the order.
 
-Known-bad input: the transports before `Turns`, where the click enters its handler while the subscription's has not returned.
+Known-bad input: the transports before `Turns`, where the click enters its handler while the subscription's has not returned; and the
+dispatcher that answers later a message sent with no reply, whose turn the worker closes while the handler still runs on another thread.
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ import websockets  # noqa: F401 - the dev extra installs it: a missing one is a 
 from websockets.asyncio.client import connect  # noqa: E402
 
 from invisible_playwright._juggler import remote, transport  # noqa: E402
-from invisible_playwright._juggler.dispatcher import Dispatcher, Server  # noqa: E402
+from invisible_playwright._juggler.dispatcher import NO_REPLY_METHODS, Dispatcher, Server  # noqa: E402
 from invisible_playwright._juggler.server import LocalUtilsDispatcher  # noqa: E402
 from invisible_playwright._juggler.transport import InProcessTransport  # noqa: E402
 
@@ -185,6 +186,27 @@ class FakePage(Dispatcher):
 
     def op_click(self, params):
         _handle(self.log, self.held, "click")
+
+
+def test_a_message_with_no_reply_is_answered_on_its_worker_whatever_its_type_declares():
+    """The worker closes the turn of a message with no reply when it is done with it (`Turns.done`), so the handler has to run on that worker: on a
+    thread of the server's pool (`Dispatcher.answers_later`) it would return after the turn is closed, and the next message could enter its
+    handler first. The base class refuses it for every type, also one whose `AT_ONCE` does not name the message, as `FakePage` here.
+
+    Known-bad input: `answers_later` looking at `AT_ONCE` alone. `FakePage` then ran the subscription and the click on two threads, and the
+    served test below passed or failed by which of the two was scheduled first."""
+    class NamesNothing(Dispatcher):
+        TYPE = "NamesNothing"
+        METHODS = {method: "op" for method in [*NO_REPLY_METHODS, "click"]}
+
+    for kind in (NamesNothing, FakePage):
+        assert kind.AT_ONCE == {}, "%s names something in AT_ONCE: it no longer shows what the base class does" % kind.__name__
+        obj = kind.__new__(kind)
+        sent_with_no_reply = sorted(NO_REPLY_METHODS & set(kind.METHODS))
+        assert sent_with_no_reply, "%s has no message sent with no reply" % kind.__name__
+        late = [method for method in sent_with_no_reply if obj.answers_later(method, {})]
+        assert late == [], "%s would run these on another thread, after their turn is closed: %s" % (kind.__name__, late)
+        assert obj.answers_later("click", {}), "%s.click waits for its reply: it answers later, as before" % kind.__name__
 
 
 @pytest.fixture

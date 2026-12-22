@@ -355,8 +355,13 @@ class Dispatcher:
 
     def answers_later(self, method: str, params: Dict) -> bool:
         """Whether this call is answered from a thread of the server's pool (`Deferred`), not by the worker that took it: every method
-        of `METHODS` that is not in `AT_ONCE`. A method the type does not have is refused at once, by the call itself."""
-        return method in self.METHODS and method not in self.AT_ONCE
+        of `METHODS` that is not in `AT_ONCE`. A method the type does not have is refused at once, by the call itself.
+
+        ⛔ A MESSAGE SENT WITH NO REPLY (`NO_REPLY_METHODS`) IS NEVER ANSWERED LATER, named in `AT_ONCE` or not. The next message of the
+        connection may start when the worker is done with this one (`transport.Turns.done`): a handler run on another thread would return
+        after that, and the next message could enter its handler first. A type of the package still names it in `AT_ONCE`, where the audit
+        reads its handler for a wait (tests/test_no_command_that_waits_holds_a_worker.py)."""
+        return method in self.METHODS and method not in self.AT_ONCE and method not in NO_REPLY_METHODS
 
 
 class Server:
