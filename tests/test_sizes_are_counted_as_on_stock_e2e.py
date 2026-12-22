@@ -4,6 +4,10 @@ The same steps on Playwright's own Firefox and then on ours, against one local s
 Content-Length, and a request that a route sends on with another method, headers and body. The two browsers send headers of their own (their versions
 and languages differ), so the request headers are compared as the gap between `requestHeadersSize` and Playwright's arithmetic over the request's own
 `all_headers()`; the other three fields are compared as they are.
+
+`responseHeadersSize` is compared the same way, as the gap to the arithmetic over each browser's own `response.headers_array()`: stock Firefox with
+Playwright splits every response header but `Set-Cookie` on "," and counts the name of `Date` twice, six bytes that are not on the wire, so its number
+is not the expected one. Ours is held to the bytes the server wrote, status line to the empty line, on every path.
 """
 from __future__ import annotations
 
@@ -21,13 +25,18 @@ from _waits import wait_until
 
 pytestmark = pytest.mark.e2e
 
-PATHS = ("/", "/post", "/gzip", "/cut", "/routed")
+PATHS = ("/", "/post", "/gzip", "/cut", "/routed", "/cookies")
 ARRIVED: dict = {}
+WRITTEN: dict = {}
 
 
 class _Site(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def flush_headers(self):
+        WRITTEN[self.path] = len(b"".join(self._headers_buffer))
+        super().flush_headers()
 
     def _answer(self, body, *extra, length=None):
         self.send_response(200)
@@ -45,6 +54,8 @@ class _Site(BaseHTTPRequestHandler):
         elif self.path == "/cut":
             self.close_connection = True
             self._answer(b"x" * 10, ("Content-Type", "text/plain"), length=5000)
+        elif self.path == "/cookies":
+            self._answer(b"ok", ("Set-Cookie", "a=1; Path=/"), ("Set-Cookie", "b=2; Path=/"))
         else:
             self._answer(b"<!doctype html><title>sizes</title>" + b" " * 952, ("Content-Type", "text/html"))
 
@@ -63,8 +74,10 @@ def site():
 
 
 def _steps(browser, site):
-    """What the client counts for each request of `PATHS`, and what reached the server."""
+    """What the client counts for each request of `PATHS` and what reached the server; and, per path, the bytes of the response's head as the client
+    counted them and as the server wrote them."""
     ARRIVED.clear()
+    WRITTEN.clear()
     context = browser.new_context()
     context.route("**/routed", lambda route: route.continue_(
         method="PUT", headers=dict(route.request.headers, **{"x-added": "1"}), post_data=b"abcd" * 10))
@@ -78,19 +91,23 @@ def _steps(browser, site):
 
     page.goto(site + "/")
     heard("/")
-    for path, options in (("/post", {"method": "POST", "body": "y" * 40}), ("/gzip", {}), ("/cut", {}), ("/routed", {})):
+    for path, options in (("/post", {"method": "POST", "body": "y" * 40}), ("/gzip", {}), ("/cut", {}), ("/routed", {}), ("/cookies", {})):
         page.evaluate("([url, options]) => fetch(url, options).then(r => r.arrayBuffer()).then(() => 1, () => 0)", [path, options])
         heard(path)
-    counted = {}
+    counted, heads = {}, {}
     for path in PATHS:
         event, request = ended[path]
         sizes = request.sizes()
         arithmetic = 4 + len(request.method if path != "/routed" else "PUT") + len(path) + 8 + sum(
             len(h["name"]) + len(h["value"]) + 4 for h in request.headers_array())
         sizes["requestHeadersSize"] -= arithmetic
-        counted[path] = (event, sizes, ARRIVED.get(path))
+        response = request.response()
+        heads[path] = (sizes["responseHeadersSize"], WRITTEN.get(path))
+        sizes["responseHeadersSize"] -= 4 + 8 + 3 + len(response.status_text) + 2 + sum(
+            len(h["name"]) + len(h["value"]) + 4 for h in response.headers_array())
+        counted[path] = (event, sizes, ARRIVED.get(path), response.header_values("set-cookie"))
     context.close()
-    return counted
+    return counted, heads
 
 
 def _on_stock(site):
@@ -104,7 +121,8 @@ def _on_stock(site):
 
 def test_sizes_are_those_of_stock_firefox(firefox_binary, site):
     from invisible_playwright import InvisiblePlaywright
-    stock = in_a_thread_of_its_own(lambda: _on_stock(site))
+    stock, _ = in_a_thread_of_its_own(lambda: _on_stock(site))
     with InvisiblePlaywright(seed=4261, binary_path=firefox_binary, headless=True) as browser:
-        ours = _steps(browser, site)
+        ours, heads = _steps(browser, site)
     assert ours == stock, "ours %r, stock %r" % (ours, stock)
+    assert {path: counted for path, (counted, _) in heads.items()} == {path: written for path, (_, written) in heads.items()}, heads

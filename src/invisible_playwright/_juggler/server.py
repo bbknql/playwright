@@ -2825,6 +2825,25 @@ def _decoded_length(data: Optional[str]) -> int:
 _REQUEST_END_LOCK = threading.Lock()
 
 
+def _one_per_cookie(headers: List[Dict]) -> List[Dict]:
+    """The response's headers with one entry for each ``Set-Cookie`` line.
+
+    Gecko hands all of them over as one value, joined by ``\n``. Playwright
+    documents that ``Set-Cookie`` appears as many times in the array, and as one
+    entry ``sizes()`` missed the bytes of the other names. No other header is
+    split on ``,`` as Playwright's ``parseMultivalueHeaders`` does: the comma is
+    part of the value (``Date``), and splitting counts bytes that were never on
+    the wire."""
+    out: List[Dict] = []
+    for header in headers:
+        if header["name"].lower() != "set-cookie":
+            out.append(header)
+            continue
+        out.extend({"name": header["name"], "value": value.strip()}
+                   for value in header["value"].split("\n"))
+    return out
+
+
 class RequestDispatcher(Dispatcher):
     TYPE = "Request"
     METHODS = {
@@ -2989,7 +3008,8 @@ class ResponseDispatcher(Dispatcher):
     def __init__(self, server, request: RequestDispatcher,
                  params: Dict) -> None:
         self.request = request
-        self._headers = _pack_headers(_headers_array(params.get("headers")))
+        self._headers = _pack_headers(
+            _one_per_cookie(_headers_array(params.get("headers"))))
         self.protocol_version = params.get("protocolVersion") or ""
         self.status_text = params.get("statusText") or ""
         #: The body as the engine measured it, from `Network.requestFinished`;
