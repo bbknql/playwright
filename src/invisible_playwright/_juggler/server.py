@@ -2815,6 +2815,16 @@ def _shared_details(details: Any) -> Any:
     return shared
 
 
+def _decoded_length(data: Optional[str]) -> int:
+    """How many bytes a padded base64 string holds, without decoding it (a
+    POST body is up to 10 MB)."""
+    return len(data) * 3 // 4 - data[-2:].count("=") if data else 0
+
+
+#: Guards the end of every request against whoever starts to wait for it.
+_REQUEST_END_LOCK = threading.Lock()
+
+
 class RequestDispatcher(Dispatcher):
     TYPE = "Request"
     METHODS = {
@@ -2822,6 +2832,12 @@ class RequestDispatcher(Dispatcher):
         "rawRequestHeaders": "op_raw_request_headers",
         "failure": "op_failure",
     }
+
+    #: Finished, failed or disposed: nothing more will be heard of it. On the
+    #: class until then, and the event only once somebody waits, so that a
+    #: request weighs nothing more for it.
+    ended = False
+    _end_event: Optional[threading.Event] = None
 
     def __init__(self, server, page: "PageDispatcher", params: Dict) -> None:
         self.page = page
@@ -2833,23 +2849,14 @@ class RequestDispatcher(Dispatcher):
         #: heuristic - which is what makes `PageDispatcher.navigation_response`
         #: able to answer `goto` with the response of the document it loaded.
         self.navigation_id = params.get("navigationId")
-        #: Where the request went: the URL it was sent with, until a route
-        #: sends it on somewhere else (`continued_at`). Its response is that
-        #: URL's, as Playwright's server has it.
+        #: What went out: the URL, method, headers and body it was made with,
+        #: until a route sends it on with others (`overridden`).
         self.url = params.get("url") or ""
         self._headers = _pack_headers(_headers_array(params.get("headers")))
-        #: The method of the request line, and its body in decoded bytes, kept
-        #: for `sizes()`: Firefox wires neither again, and the initializer
-        #: lets both go once the client is told about the request.
+        #: Kept for `sizes()`: the initializer lets the body go once the
+        #: client is told about the request.
         self.method = params.get("method") or "GET"
-        post_data = params.get("postData")
-        try:
-            self.post_data_size = len(base64.b64decode(post_data)) if post_data else 0
-        except (ValueError, TypeError):
-            #: The engine sends valid base64; a body the client could not
-            #: decode has no size to answer with, and 0 is what it would
-            #: read the body's size as anyway (`post_data` decodes to None).
-            self.post_data_size = 0
+        self.post_data_size = _decoded_length(params.get("postData"))
         self.response: Optional["ResponseDispatcher"] = None
         #: Filled by `Network.requestFailed`. ⛔ None until it fails: an
         #: empty string would say "failed for no reason", which is a different
@@ -2858,7 +2865,7 @@ class RequestDispatcher(Dispatcher):
         frame_id = params.get("frameId") or page.frame.frame_id
         super().__init__(server, page, {
             "url": self.url,
-            "method": params.get("method") or "GET",
+            "method": self.method,
             "headers": _unpack_headers(self._headers),
             # ⛔ OMITTED WHEN ABSENT, never sent as null. The client reads
             # `initializer.get("postData")` and base64-decodes anything that is
@@ -2897,21 +2904,62 @@ class RequestDispatcher(Dispatcher):
     def released(self) -> None:
         self._headers = ()
         self.response = None
+        self.end()
 
-    def continued_at(self, url: str) -> None:
-        """A route sent this request on to `url`.
+    def end(self) -> None:
+        with _REQUEST_END_LOCK:
+            self.ended = True
+            event = self._end_event
+        if event is not None:
+            event.set()
+
+    def wait_end(self, timeout: Optional[float] = None) -> None:
+        """Return once the request has finished or failed, or nothing can say
+        so any more (it was disposed, with its page or by the collector, or
+        the connection ended), or `timeout` seconds have passed."""
+        with _REQUEST_END_LOCK:
+            if self.ended:
+                return
+            if self._end_event is None:
+                self._end_event = threading.Event()
+            event = self._end_event
+
+        def connection_ended() -> None:      # one per waiter: the listeners are a set
+            event.set()
+
+        conn = self.page.conn
+        conn.add_close_listener(connection_ended)
+        try:
+            event.wait(timeout)
+        finally:
+            conn.remove_close_listener(connection_ended)
+
+    def overridden(self, params: Dict) -> None:
+        """A route sends this request on with the overrides in `params`: from
+        here on they are the request's, as in Playwright's server
+        (`_applyOverrides`), for `all_headers()` and `sizes()`.
 
         ⛔ THE ENGINE SAYS NOTHING OF IT: it applies a route's URL as an
         internal redirect, as upstream's does, so this is the one place that
-        knows. Two things follow from it, and both are told here: the
-        response is `url`'s (Playwright's server answers `response.url` with
-        the overridden URL), and a navigation's document went to `url`, which
-        is where the lifecycle judges its commit. Until this, a
-        `route.fallback(url=...)` on a navigation made `goto` refuse the page
-        the route had sent it to (B326)."""
-        self.url = url
-        if self.navigation_id:
-            self.page.lifecycle.went_to(self.navigation_id, url)
+        knows. The response is the new URL's, and a navigation's document
+        went there, which is where the lifecycle judges its commit (B326)."""
+        if params.get("method"):
+            self.method = params["method"]
+        if params.get("postData") is not None:
+            self.post_data_size = _decoded_length(params["postData"])
+        if params.get("headers") is not None:
+            headers = _headers_array(params["headers"])
+            #: The engine does not take these two off a request whose route
+            #: leaves them out (`clearRequestHeaders`): they still go.
+            named = {h["name"].lower() for h in headers}
+            headers += [h for h in self.raw_headers
+                        if h["name"].lower() in ("host", "cookie")
+                        and h["name"].lower() not in named]
+            self._headers = _pack_headers(headers)
+        if params.get("url"):
+            self.url = params["url"]
+            if self.navigation_id:
+                self.page.lifecycle.went_to(self.navigation_id, self.url)
 
     def op_response(self, params: Dict) -> Any:
         return {"response": self.response.channel if self.response else None}
@@ -2944,10 +2992,8 @@ class ResponseDispatcher(Dispatcher):
         self._headers = _pack_headers(_headers_array(params.get("headers")))
         self.protocol_version = params.get("protocolVersion") or ""
         self.status_text = params.get("statusText") or ""
-        #: The sizes the engine measured, recorded on `Network.requestFinished`
-        #: and None until then. Firefox does not count header bytes at all,
-        #: so those are computed when `sizes()` is asked for, never kept.
-        self.transfer_size: Optional[int] = None
+        #: The body as the engine measured it, from `Network.requestFinished`;
+        #: None until then, and for a request that failed.
         self.encoded_body_size: Optional[int] = None
         self._remote = (sys.intern(params.get("remoteIPAddress") or ""),
                         params.get("remotePort") or 0)
@@ -3019,16 +3065,11 @@ class ResponseDispatcher(Dispatcher):
         # the JSON and the script came back and the document answered
         # `Request "17" is not found`.
         #
-        # `_requests` holds exactly the requests still in flight - the page's
-        # own handler pops them on `requestFinished` and on `requestFailed` -
-        # so waiting on it asks the question this method actually means. The
-        # deadline is short and its expiry is not fatal: the send below runs
-        # anyway, and a genuine absence still surfaces as the engine's error
-        # rather than as a hang.
-        deadline = time.monotonic() + 10.0
+        # The deadline is short and its expiry is not fatal: the send below
+        # runs anyway, and a genuine absence still surfaces as the engine's
+        # error rather than as a hang.
+        self.request.wait_end(10.0)
         rid = self.request.request_id
-        while rid in getattr(page, "_requests", {}) and time.monotonic() < deadline:
-            time.sleep(0.02)
 
         # ⛔ `page.send`, NOT `page.conn.send`: the command lives on
         # PageHandler, so it is scoped to a SESSION. Sent without one the
@@ -3077,44 +3118,51 @@ class ResponseDispatcher(Dispatcher):
 
     def op_sizes(self, params: Dict) -> Any:
         """⛔ THIS ANSWERED FOUR ZEROS, which a caller reading a bandwidth or
-        a cost budget cannot tell from an empty exchange (#387): a plausible
-        value, not an answer, the failure mode `wrapper-01` forbids.
+        a cost budget cannot tell from an empty exchange (#387).
 
-        Firefox does not count header bytes, so they are computed here with
-        Playwright's own arithmetic (`network.ts`): the request line is 4
-        bytes of separators plus the method, the URL pathname and 8 for the
-        HTTP version; every header adds `len(name) + len(value) + 4`; the
-        response line adds 8 for the version, 3 for the status code, the
-        status text and a closing 2. The body sizes are the ones the engine
-        measured on `requestFinished`; before it arrives, or without them,
-        the body falls back to Content-Length, and the transfer falls back to
-        headers plus body, as upstream does."""
+        As Playwright's server, it answers once the request has finished or
+        failed: before that nobody has the size of the body, and
+        Content-Length or 0 would be a number made up. The wait is on a
+        thread of its own (`Deferred`)."""
+        if self.request.ended:
+            return self._sizes()
+
+        def at_the_end() -> Any:
+            self.request.wait_end()
+            return self._sizes()
+
+        return self.server.later(at_the_end)
+
+    def _sizes(self) -> Dict:
+        """The four fields of the protocol. Firefox does not count header
+        bytes, so they are computed with Playwright's arithmetic
+        (`network.ts`): the request line is 4 bytes of separators plus the
+        method, the URL pathname and 8 for the HTTP version; every header
+        adds `len(name) + len(value) + 4`; the response line adds 8 for the
+        version, 3 for the status code, the status text and a closing 2.
+        The body is what the engine measured; a request that failed has no
+        measure, and its body is Content-Length, or 0."""
         request = self.request
-        headers_bytes = sum(len(name) + len(value) + 4
-                            for name, value in request._headers)
-        request_headers_size = 4 + len(request.method) \
-                               + len(urlsplit(request.url).path) + 8 \
-                               + headers_bytes
-        response_headers_bytes = sum(len(name) + len(value) + 4
-                                     for name, value in self._headers)
-        response_headers_size = 4 + 8 + 3 + len(self.status_text) \
-                                + response_headers_bytes + 2
-        encoded_body_size = self.encoded_body_size
-        if encoded_body_size is None:
-            content_length = next((value for name, value in self._headers
-                                   if name.lower() == "content-length"), None)
-            try:
-                encoded_body_size = int(content_length) if content_length else 0
-            except ValueError:
-                encoded_body_size = 0
-        transfer_size = self.transfer_size
-        if transfer_size is None:
-            transfer_size = response_headers_size + encoded_body_size
+        request_headers_size = (
+            4 + len(request.method) + len(urlsplit(request.url).path or "/") + 8
+            + sum(len(name) + len(value) + 4 for name, value in request._headers))
+        response_headers_size = (
+            4 + 8 + 3 + len(self.status_text)
+            + sum(len(name) + len(value) + 4 for name, value in self._headers) + 2)
+        body_size = self.encoded_body_size
+        if body_size is None:
+            length = next((value for name, value in self._headers
+                           if name.lower() == "content-length"), "")
+            body_size = int(length) if length.isascii() and length.isdigit() else 0
+        # Looked at after the reading: a page that closed meanwhile has let
+        # the headers go, and a connection that ended leaves no end.
+        if request.disposed or not request.ended:
+            raise juggler.TargetClosedError(
+                "Target page, context or browser has been closed")
         return {"sizes": {"requestBodySize": request.post_data_size,
                           "requestHeadersSize": request_headers_size,
-                          "responseBodySize": encoded_body_size,
-                          "responseHeadersSize": response_headers_size,
-                          "transferSize": transfer_size}}
+                          "responseBodySize": body_size,
+                          "responseHeadersSize": response_headers_size}}
 
 
 class RouteDispatcher(Dispatcher):
@@ -3199,8 +3247,7 @@ class RouteDispatcher(Dispatcher):
         })
         # Before the command, not after: the document may commit before its
         # reply is read, and the lifecycle judges the commit by this.
-        if params.get("url"):
-            self.request.continued_at(params["url"])
+        self.request.overridden(params)
         return self._send("Network.resumeInterceptedRequest", payload)
 
     def op_fulfill(self, params: Dict) -> Any:
@@ -4292,8 +4339,8 @@ class PageDispatcher(Dispatcher):
                 if request.response is not None:
                     request.response.protocol_version = (
                         params.get("protocolVersion") or "")
-                    request.response.transfer_size = params.get("transferSize")
                     request.response.encoded_body_size = params.get("encodedBodySize")
+                request.end()
                 self.context.emit("requestFinished", {
                     "request": request.channel,
                     "response": request.response.channel
@@ -4305,6 +4352,7 @@ class PageDispatcher(Dispatcher):
             request = self._requests.pop(params.get("requestId"), None)
             if request is not None and not request.disposed:
                 request.failure = params.get("errorCode") or "failed"
+                request.end()
                 self.context.emit("requestFailed", {
                     "request": request.channel,
                     # ⛔ NOT OPTIONAL. `_browser_context.py` reads it with

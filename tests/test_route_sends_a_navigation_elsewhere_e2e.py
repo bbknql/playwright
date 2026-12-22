@@ -5,7 +5,7 @@ Measured 2026-10-17 with Playwright's own `test_should_override_request_url`,
 request made `goto` raise "reported committed on .../target, which is not
 where it went (.../asked)", and the response kept the URL the request was sent
 with. The engine applies a route's URL as an internal redirect and sends no
-event of it; the route tells the request (`RequestDispatcher.continued_at`),
+event of it; the route tells the request (`RequestDispatcher.overridden`),
 which tells the lifecycle where the navigation went.
 """
 from __future__ import annotations
