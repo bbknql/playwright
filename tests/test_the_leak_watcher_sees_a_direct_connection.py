@@ -154,7 +154,7 @@ def test_the_trap_counts_a_query_it_is_sent_and_refuses_what_it_cannot_answer():
         refused = _udp_ask(trap.port, "leak.test")
         assert refused[0:2] == b"\x00\x4d" and refused[3] & 0xF == ds.RCODE_REFUSED
         _tcp_ask(trap.port, "leak-tcp.test")
-        assert ds.wait_until(lambda: len(trap.queries) == 2, 3)
+        assert ds.wait_until(lambda: len(trap.queries) == 2, 3), trap.describe()
         assert [(q.name, q.qtype, q.via) for q in trap.queries] == [
             ("leak.test", ds.QTYPE_A, "udp"), ("leak-tcp.test", ds.QTYPE_A, "tcp")]
         assert trap.asked("LEAK.test.") and trap.names() == ["leak-tcp.test", "leak.test"]

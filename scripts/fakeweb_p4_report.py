@@ -93,7 +93,7 @@ def journey(report):
                    + (", except the rounds below." if lost else "."))
     out += ["", "### Stock lost its networkidle event: %d round(s)" % len(lost), ""]
     if lost:
-        out.append("A step declared idle, stock busy with no request open and no client event for as long as the client waits, "
+        out.append("A step declared idle, stock busy or hung with no request open and no client event for as long as the client waits, "
                    "and at least one other round of stock on the step, all of them idle. Not a difference of ours: ours is judged against the declared state.")
         out += ["```"] + [profile_p4.lost_line(row) for row in lost] + ["```"]
     else:
