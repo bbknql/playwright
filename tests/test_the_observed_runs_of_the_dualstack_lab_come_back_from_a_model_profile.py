@@ -687,7 +687,7 @@ def test_ours_remote_is_refused_a_model_it_cannot_come_back_from(tmp_path: Path)
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the times of a run that came back
 
 def test_the_record_and_the_report_say_when_the_rollout_pref_arrived_and_when_the_first_request_started(monkeypatch: pytest.MonkeyPatch, retail_stand_in: Path) -> None:
-    clock = iter([1700000000.0, 1700000003.0, 1700000004.25])      # the start of the launch, the end of it, the start of the first navigation
+    clock = iter([1699999970.0, 1700000000.0, 1700000003.0, 1700000004.25])      # before what the lab does first, the start of the browser, the end of its launch, the start of the first navigation
     monkeypatch.setattr(cells, "WALL", lambda: next(clock))
     monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: cells.note_navigation(record, cells.WALL()))
     record = cells.new_record("retail", "unit")

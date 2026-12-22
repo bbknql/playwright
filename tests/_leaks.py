@@ -193,21 +193,33 @@ class Asker(NamedTuple):
     command: str
 
 
-def row_from_proc_net(text: str, port: int) -> Optional[Tuple[int, int]]:
+def end_in_proc_net(address: str, port: int) -> str:
+    """One end of a connection as /proc/net writes it: ``HEX_ADDRESS:HEX_PORT``, the address in words of 32 bits in the byte order of the machine."""
+    packed = socket.inet_pton(socket.AF_INET6 if ":" in address else socket.AF_INET, address)
+    return "".join("%08X" % word for word in struct.unpack("=%dI" % (len(packed) // 4), packed)) + ":%04X" % port
+
+
+def row_from_proc_net(text: str, port: int, connection=None) -> Optional[Tuple[int, int]]:
     """``(uid, inode)`` of the socket bound to local port ``port`` in the text of one of /proc/net/{udp,udp6,tcp,tcp6}, or None.
 
     A row is ``sl local_address rem_address st tx:rx tr:tm retrnsmt uid timeout inode ...``; the local address is
     ``HEX_ADDRESS:HEX_PORT``. The client of a DNS question is a socket still open (it waits for the answer), on an
-    ephemeral port of its own."""
+    ephemeral port - and the NUMBER of that port is not its own: Linux gives one local port to several TCP connections to
+    several servers, and a connection closed in the last minute keeps its row (TIME_WAIT, written with uid 0 and inode 0:
+    no process holds it). So a row with no inode is nobody's, and with ``connection``, the two ends of a TCP connection
+    ``((address, port) of the client, (address, port) of the server)``, only the row of that connection is read (job
+    157292973730: a question of the test was put down to a closed connection with its number, as another user's)."""
+    ends = [end_in_proc_net(end[0], end[1]) for end in connection] if connection is not None else None
     for line in text.splitlines()[1:]:
         fields = line.split()
         if len(fields) < 10 or ":" not in fields[1]:
             continue
         try:
-            if int(fields[1].rsplit(":", 1)[1], 16) == port:
-                return int(fields[7]), int(fields[9])
+            here, uid, inode = int(fields[1].rsplit(":", 1)[1], 16), int(fields[7]), int(fields[9])
         except ValueError:
             continue
+        if here == port and inode and (ends is None or fields[1:3] == ends):
+            return uid, inode
     return None
 
 
@@ -299,10 +311,11 @@ def under_a_browser(pid: int, root: int, parent=parent_of, is_browser=is_a_brows
     return False
 
 
-def who_asked(protocol: str, peer) -> Optional[Asker]:
+def who_asked(protocol: str, peer, server=None) -> Optional[Asker]:
     """Who sent a question to the trap, read where the kernel says it (Linux): the row of the client's socket in /proc/net
     gives the user and the inode, and the inode gives the process that holds it. None off Linux or when the socket is
-    gone. ``peer`` is the (address, port...) of the client."""
+    gone. ``peer`` is the (address, port...) of the client, ``server`` the (address, port) its question arrived at: over TCP
+    the two name one connection, and only its row is read (a UDP client's socket need not be connected: its port names it)."""
     if not sys.platform.startswith("linux"):
         return None
     six = ":" in str(peer[0])
@@ -310,7 +323,7 @@ def who_asked(protocol: str, peer) -> Optional[Asker]:
     for name in names:
         try:
             with open("/proc/net/" + name, encoding="utf-8") as table:
-                row = row_from_proc_net(table.read(), int(peer[1]))
+                row = row_from_proc_net(table.read(), int(peer[1]), (peer, server) if server is not None and protocol == "tcp" else None)
         except OSError:
             continue
         if row is not None:
@@ -364,7 +377,7 @@ class ResolverTrap:
         self._parent_of = parent_of_pid or parent_of
         self._is_browser = is_browser or is_a_browser_process
         self.only_uid = only_uid if only_uid is not None else (os.geteuid() if hasattr(os, "geteuid") else None)
-        self._owner_of = owner_of or who_asked
+        self._owner_of = owner_of or self._who_asked_here
         self._lock = threading.Lock()
         self._sockets: List[socket.socket] = []
         #: The threads that answer on `_sockets`, and the flag that ends them: see `_restore`.
@@ -374,6 +387,10 @@ class ResolverTrap:
         self._running = False
         #: Why the last bind attempt failed (the error of the socket), for the message when none succeeds.
         self._bind_error: Optional[OSError] = None
+
+    def _who_asked_here(self, protocol: str, peer) -> Optional[Asker]:
+        """:func:`who_asked`, with the end of this trap the question arrived at."""
+        return who_asked(protocol, peer, ("::1" if ":" in str(peer[0]) else self.address, self.port))
 
     # --- what a test reads ---------------------------------------------------------------------------------------
     def names(self) -> List[str]:

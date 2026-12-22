@@ -220,7 +220,7 @@ def test_a_run_that_is_not_first_startup_is_what_it_was(retail_stand_in: Dict[st
 @pytest.mark.parametrize("value", [True, False, None])
 def test_the_timeline_of_a_first_startup_run_has_the_pref_at_the_first_window_and_the_first_request(value: Any, monkeypatch: pytest.MonkeyPatch, retail_stand_in: Dict[str, Any]) -> None:
     FakeRetail.answer = value
-    clock = iter([1700000000.0, 1700000003.0, 1700000004.25])      # the start of the launch, the end of it, the start of the first navigation
+    clock = iter([1699999970.0, 1700000000.0, 1700000003.0, 1700000004.25])      # before what the lab does first, the start of the browser, the end of its launch, the start of the first navigation
     monkeypatch.setattr(cells, "WALL", lambda: next(clock))
     monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: cells.note_navigation(record, cells.WALL()))
     record = cells.new_record("retail", "unit")

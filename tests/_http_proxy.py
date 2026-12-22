@@ -319,7 +319,7 @@ def page_road_problems(proxy: HttpProxy, doh: FakeDoh, host: str, port: int, tex
     ``host:port``; a GET in absolute form that names ``host:port`` reached the proxy and was accepted; no CONNECT named ``host`` or its address at ``port``,
     and the name was not asked to the DoH outside the proxy. The check asks for no DoH question and says nothing of one
     the session may ask through the proxy: it only requires that none left without the proxy. Whether the session asks the name through the proxy is the difference
-    the matrix measures against retail and declares (CHANGELOG.md, "Known limits" of 0.65.0: "Behind a proxy the session does its own DNS-over-HTTPS lookup of every name, through the proxy"); the wire check is the same.
+    the matrix measures against retail and declares (CHANGELOG.md, "Known limits" of 77.65.0: "Behind a proxy the session does its own DNS-over-HTTPS lookup of every name, through the proxy"); the wire check is the same.
 
     ``road`` (``"tunnel"`` or ``"absolute"``) is the road the TEST says its proxy has, which the lab must have produced: where the core put another on the wire the
     answer is that one problem, and nothing else is judged (the page would be judged by a road nobody asked for). The proxy of a launch is not measured here

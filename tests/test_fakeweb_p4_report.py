@@ -465,13 +465,15 @@ class _Page:
         self.log.append("close")
 
 
-def _waited_before(log, what):
-    """Every `what` of the log comes right after a wait for the page's declaration, with a deadline of at least 30 s."""
+def _waited_before(log, what, closes=False):
+    """Every `what` of the log comes right after a wait for the page's declaration (with `closes`, the wait that also tells the page that its tab closes), with a deadline of
+    at least 30 s."""
     from fakeweb import profile_p4
 
+    ready = profile_p4.NOISE_DONE + " && " + profile_p4.TAB_CLOSES if closes else profile_p4.NOISE_DONE
     at = [i for i, entry in enumerate(log) if entry == what]
     assert at, "the walk did not %s" % what
-    return all(i > 0 and log[i - 1][:2] == ("wait", profile_p4.NOISE_DONE) and log[i - 1][2] >= 30000 for i in at)
+    return all(i > 0 and log[i - 1][:2] == ("wait", ready) and log[i - 1][2] >= 30000 for i in at)
 
 
 def test_step_15_leaves_the_home_page_only_once_its_noise_is_done():
@@ -556,8 +558,7 @@ def test_step_10_closes_the_partner_tab_only_once_its_noise_is_done(monkeypatch)
             self.log.append("selector " + selector)
 
         def close(self):
-            super().close()         # the two requests of its pagehide reach the site, which the walk then waits for on the site's events
-            state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["1"]})
+            super().close()         # the request of its pagehide, the keep-alive POST, reaches the site: the walk then waits for it on the site's events
             state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})
 
     tab = Tab(log, O + "/partner/8")
@@ -581,13 +582,13 @@ def test_step_10_closes_the_partner_tab_only_once_its_noise_is_done(monkeypatch)
     seen, cleanup = journey.s10_blank_tab()
     assert seen is tab and "close" not in log
     cleanup()
-    assert log[-1] == "close" and _waited_before(log, "close")
+    assert log[-1] == "close" and _waited_before(log, "close", closes=True)
 
 
 def test_every_navigation_back_forward_and_close_of_the_walk_goes_through_its_one_point_of_leaving():
     """Read from the source: the walk waits for a navigation only in Journey.navigate, presses back or forward only in Journey._press
     (and in the popstate step, which stays on its document), opens an address only to open the first page, never reloads, and closes
-    a page only through Journey.leave."""
+    a page only through Journey.leave, which tells the page so (`closes=True`: such a page sends no beacon, profile_p4.TAB_CLOSES)."""
     import ast
 
     from fakeweb import profile_p4
@@ -598,8 +599,10 @@ def test_every_navigation_back_forward_and_close_of_the_walk_goes_through_its_on
                "goto": {"s1_open_home"}, "reload": set()}      # goto: the first page, from a blank one
     wrong = []
     for method in (n for n in journey.body if isinstance(n, ast.FunctionDef)):
-        passed_to_leave = {a for c in ast.walk(method) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
-                           and c.func.attr == "leave" for a in c.args}
+        leaves = [c for c in ast.walk(method) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == "leave"]
+        passed_to_leave = {a for c in leaves for a in c.args}
+        wrong += ["%s: a tab closed without telling its page" % method.name for c in leaves if any(isinstance(a, ast.Attribute) and a.attr == "close" for a in c.args)
+                  and not any(k.arg == "closes" and isinstance(k.value, ast.Constant) and k.value.value is True for k in c.keywords)]
         for node in ast.walk(method):
             if isinstance(node, ast.Attribute) and node.attr in allowed and method.name not in allowed[node.attr]:
                 wrong.append("%s: %s" % (method.name, node.attr))
@@ -948,7 +951,8 @@ def test_the_two_programs_judge_with_one_function():
 
 # How long the client waits is read from its driver, not chosen ------------------------------------------------------------------------
 
-#: The method of the frame that starts the wait (playwright 1.61.0, playwright/driver/package/lib/coreBundle.js lines 23632 to 23640).
+#: The method of the frame that starts the wait (playwright 1.61.0, playwright/driver/package/lib/coreBundle.js lines 23632 to 23640), and the lines of `_recalculateNetworkIdle` (22642 to 22645) that
+#: delete the event.
 DRIVER_SNIPPET = """      _startNetworkIdleTimer() {
         assert(!this._networkIdleTimer);
         if (this._firedLifecycleEvents.has("networkidle") || this._detachedScope.isClosed())
@@ -959,6 +963,12 @@ DRIVER_SNIPPET = """      _startNetworkIdleTimer() {
         }, %s);
       }
       _stopNetworkIdleTimer() {
+      _recalculateNetworkIdle(frameThatAllowsRemovingNetworkIdle) {
+        if (frameThatAllowsRemovingNetworkIdle !== this && this._firedLifecycleEvents.has("networkidle") && !isNetworkIdle) {
+          this._firedLifecycleEvents.delete("networkidle");
+          this.emit(_Frame.Events.RemoveLifecycle, "networkidle");
+        }
+      }
 """
 
 
@@ -976,6 +986,15 @@ def test_how_long_the_client_waits_is_read_from_its_driver(tmp_path):
     other = tmp_path / "other"
     other.mkdir()
     assert profile_p4.read_stock_idle_quiet_s(_driver(other, DRIVER_SNIPPET % "750")) == 0.75
+
+
+@pytest.mark.parametrize("fixed", [('this._firedLifecycleEvents.delete("networkidle");', ""),
+                                   ('this._firedLifecycleEvents.has("networkidle") || ', "")], ids=["no delete", "no early return"])
+def test_a_driver_that_no_longer_has_the_fault_gives_no_number_and_the_exception_goes_off(tmp_path, fixed):
+    profile_p4 = runner.profile_p4
+    snippet = DRIVER_SNIPPET % "500"
+    assert snippet.count(fixed[0]) == 1
+    assert profile_p4.read_stock_idle_quiet_s(_driver(tmp_path, snippet.replace(*fixed))) is None
 
 
 def test_a_driver_without_the_timer_gives_no_number_and_the_exception_stays_off(tmp_path):

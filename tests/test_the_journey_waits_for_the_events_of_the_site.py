@@ -172,7 +172,8 @@ def served(state, path):
 
 def walk_that_leaves_one_page(site, monkeypatch, batches):
     """A walk (the second, after an earlier one that left two pagehide requests at the site) of one step that opens two noisy documents (the first is left, the second stays open) and one without noise, traced (`trace=True`, which reads the site's events at the end).
-    `batches`: the requests that reach the site at each look of a wait: the first at the end of the walk's read, the second as the context closes."""
+    `batches`: the requests that reach the site at each look of a wait: the first at the end of the walk's read (the page left with a navigation sends two), the second as the
+    context closes (the page of a tab that closes sends the keep-alive POST alone: profile_p4.TAB_CLOSES)."""
     arrivals = Arrivals(site, monkeypatch, batches)
     pagehide(site, 1)       # two requests of an earlier walk (stock's, before ours): the site's record is one for all walks, and the walk counts its own
     pagehide(site, 2)
@@ -197,23 +198,27 @@ def both(site):
     return [lambda: pagehide(site, 1), lambda: pagehide(site, 2)]
 
 
+def of_a_closed_tab(site):
+    return [lambda: pagehide(site, 2)]
+
+
 def test_the_end_of_the_walk_reads_the_site_once_it_has_the_two_requests_of_each_document_the_walk_left(site, monkeypatch):
     """Two noisy documents were served and one page is still open: one was left, and its two requests are what the read of the site waits for."""
-    records, arrivals = walk_that_leaves_one_page(site, monkeypatch, [both(site), both(site)])
+    records, arrivals = walk_that_leaves_one_page(site, monkeypatch, [both(site), of_a_closed_tab(site)])
     assert records[0]["ok"] is True, records[0]["error"]
     assert [e["n"] for e in records[0]["server_events"] if e["id"] == "pagehide"] == ["1", "2"], "the read of the site came before the requests of the page the walk left"
-    assert profile_p4.pagehide_requests() == 6, "the earlier walk's two, the page left, and the page of the context that closed"
+    assert profile_p4.pagehide_requests() == 5, "the earlier walk's two, the two of the page left, and the one of the page of the context that closed"
     assert arrivals.slept == [], "the read of the site waited by a sleep: %r" % arrivals.slept
     assert arrivals.looks == [120.0, 120.0], "one look at the site for the end of the walk, one for the close of the context: %r" % arrivals.looks
 
 
 def test_a_walk_whose_left_page_never_sends_both_requests_is_red_at_the_guard_with_how_many_came_out_of_how_many(site, monkeypatch):
-    records, _arrivals = walk_that_leaves_one_page(site, monkeypatch, [[lambda: pagehide(site, 1)], both(site)])
+    records, _arrivals = walk_that_leaves_one_page(site, monkeypatch, [[lambda: pagehide(site, 1)], of_a_closed_tab(site)])
     assert records[0]["ok"] is False, "the guard was reached with 1 of the 2 requests and the walk went on as if it had them"
     assert records[0]["error"] == ("end of the walk: the pagehide requests of the documents the walk left: 1 of 2 expected reached the site in 120 s (hang guard)")
 
 
 def test_the_pages_of_the_context_that_closed_are_red_at_the_guard_too(site, monkeypatch):
-    records, _arrivals = walk_that_leaves_one_page(site, monkeypatch, [both(site), [lambda: pagehide(site, 1)]])
+    records, _arrivals = walk_that_leaves_one_page(site, monkeypatch, [both(site), []])
     assert records[0]["ok"] is False, "the guard was reached as the context closed, and the walk went on"
-    assert records[0]["error"] == "end of the walk: the pagehide requests of the pages of the context that closed: 5 of 6 expected reached the site in 120 s (hang guard)"
+    assert records[0]["error"] == "end of the walk: the pagehide requests of the pages of the context that closed: 4 of 5 expected reached the site in 120 s (hang guard)"

@@ -44,12 +44,14 @@ THE TESTS THAT MEASURE EACH CONSTANT (the numbers are theirs; if they change, th
 
 THE EVENT LOG OF WINDOWS IS READ WITH ITS NAMESPACE (``parse_events``): ``wevtutil qe /f:xml`` writes ``<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'>`` with single quotes, and a reading that took off only the double-quoted form read no event at all (run 50586579546: 67 records
 of Windows with no question, while the lab's DNS saw the name of the test 67 times in 67). The fields of the event 3006 are ``QueryName``, ``QueryType``, ``QueryOptions`` (the template of the provider ``Microsoft-Windows-DNS-Client`` in ``dnsapi.dll``, build 10.0.26100.9278, sha256 25F2DB4E1B757D044F9E4932DEFDD012244D46DC5E729E1866558867DFB1EC47: its ``QueryName``, ``QueryType`` and ``QueryOptions`` follow one another)
-and the process that asked is the ``ProcessID`` of ``System/Execution`` in the header (as ``scripts/ci_runner_dns_names.py`` read them, ``15299c14``). A reading that was given events and parsed none is a lab error that says so (``windows_record``), and the channel that was turned on is read back (``enable_channel``).
+and the number of the process that asked is the ``ProcessID`` of ``System/Execution`` in the header (as ``scripts/ci_runner_dns_names.py`` read them, ``15299c14``), at the time ``System/TimeCreated@SystemTime`` of the same header. A reading that was given events and parsed none is a lab error that says so (``windows_record``), and the channel that was turned on is read back (``enable_channel``).
 
 WHERE EACH SYSTEM READS THEM. Linux: the questions of the client of the run in the log of the resolver of its network (the trap of the lab for the network of a browser behind a proxy, the lab's DNS otherwise); the namespace of the run has one client, so
 the client says whose question it is. Windows: the lab's DNS is the one resolver of the whole machine and writes the client ``unknown`` for every process, so it cannot say who asked; the questions are read from the event log of the DNS
 client of the system itself (``CHANNEL``, event 3006, the name, the type and, in the header of the event, the id of the process that asked), and the questions that count are those of the processes of the tree of the run (``ProcessTree``),
 which starts at the executor of the run and follows every child, including the child of a parent that has already ended (the launcher of Firefox on Windows ends and leaves the browser behind it).
+Windows gives the number of a process that has ended to a new one, so a process is a number AND the time of its birth (a ``Life``), and an event is of the process that had its number at the time of the event (``holder``): a question asked before the
+process of the run that has the number now was born, or by a program that took the number of a process of the run, is in ``other``. The record lists the events that the number alone would have given to the run (``KEPT_OUT``), for the report, never judged.
 
 THE GUARD. A reading of zero questions is only worth anything if the reader can see a question at all. Each run therefore begins with a question of the test itself, for a name that exists once (``probe_name``), asked by the process of the test
 from the same place a browser asks from. The record of the run is a lab error, never an empty list, when: no event of the channel carries the name (the channel is off, too small or cut); the events carry it but none with the id of the process of
@@ -58,6 +60,7 @@ see the browser proves nothing: the executor and any child, the console host or 
 """
 from __future__ import annotations
 
+import calendar
 import contextlib
 import dataclasses
 import os
@@ -65,6 +68,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import uuid
 import xml.etree.ElementTree as ET
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
@@ -106,6 +110,8 @@ ROLE_PING, ROLE_GENERATOR = "ping", "generator"
 #: The key of ``record["machine_resolver"]["processes"]`` that counts the processes of the browser whose command line could not be read (``ProcessTree.unread``): a process that ended before the reader got to it, so that nothing says if it was a ping process, the generator or a
 #: process of the browser. Its questions are in the group of the browser (Windows) or in the total (Linux), and an excess of questions beyond the declared groups, with one such process in the run, is not measured (``check``, ``name_question_findings``) and no difference of ours.
 UNREAD = "unread"
+#: The key of ``record["machine_resolver"]`` (Windows, a tree with its lives) with the events whose number the run had and that are of no process of the run at their time: reported, never judged.
+KEPT_OUT = "kept_out_by_birth"
 #: ``prctl(PR_SET_CHILD_SUBREAPER, 1)``: the process of the test adopts the orphans of its descendants instead of the init of the machine, so that a ping process started at the close, whose parent has ended before the tree read it, still has the test as its parent.
 PR_SET_CHILD_SUBREAPER = 36
 
@@ -273,8 +279,20 @@ def _all(parent: Any, path: str) -> List[Any]:
     return parent.findall(_wild(path))
 
 
+def _time_of(text: str) -> Optional[float]:
+    """The ``SystemTime`` of an event (UTC, ``2026-12-22T10:11:12.1234567Z``) as seconds since the epoch; None for a text that is not one."""
+    read = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z", text.strip())
+    if read is None:
+        return None
+    try:
+        whole = calendar.timegm(time.strptime(read.group(1), "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+    return whole + float(read.group(2) or 0)
+
+
 def parse_events(text: str) -> List[Dict[str, Any]]:
-    """The events of the output of ``wevtutil qe ... /f:xml`` (a sequence of ``Event`` elements with no root): ``{"record", "event", "pid", "data"}`` each, ``data`` the ``Data`` items of the event by name. The XML is read with the namespace of the events, whatever
+    """The events of the output of ``wevtutil qe ... /f:xml`` (a sequence of ``Event`` elements with no root): ``{"record", "event", "pid", "time", "data"}`` each, ``time`` when it was written (``_time_of``, None when the event does not say), ``data`` the ``Data`` items of the event by name. The XML is read with the namespace of the events, whatever
     the quotes of its attributes (``wevtutil`` writes ``xmlns='...'`` with single quotes), never by taking the declaration off with a pattern."""
     body = re.sub(r"<\?xml[^>]*\?>", "", text)
     if not body.strip():
@@ -287,8 +305,10 @@ def parse_events(text: str) -> List[Dict[str, Any]]:
         execution = _one(system, "Execution")
         data = {item.get("Name", ""): item.text or "" for item in _all(event, "EventData/Data")}
         record, number = _one(system, "EventRecordID"), _one(system, "EventID")
+        created = _one(system, "TimeCreated")
         found.append({"record": int((record.text if record is not None else "") or "0"), "event": int((number.text if number is not None else "") or "0"),
-                      "pid": int(execution.get("ProcessID", "0")) if execution is not None else 0, "data": data})
+                      "pid": int(execution.get("ProcessID", "0")) if execution is not None else 0,
+                      "time": _time_of(created.get("SystemTime", "")) if created is not None else None, "data": data})
     return found
 
 
@@ -301,7 +321,7 @@ def _options_of(text: str) -> Optional[int]:
 
 
 def queries_of(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """``{"name", "type", "pid", "record", "options"}`` of each event 3006 that names a question: the name lower case without the final dot, the type as its mnemonic, ``QueryOptions`` as a number (None when the event writes something that is not one;
+    """``{"name", "type", "pid", "record", "time", "options"}`` of each event 3006 that names a question: the name lower case without the final dot, the type as its mnemonic, ``QueryOptions`` as a number (None when the event writes something that is not one;
     the key is absent when the event has no ``QueryOptions`` at all, and the record then does not say what the TTL is)."""
     found = []
     for event in events:
@@ -309,7 +329,7 @@ def queries_of(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
         if event["event"] != EVENT_DNS_QUERY or not name:
             continue
         kind = event["data"].get("QueryType", "")
-        question = {"name": _name(name), "type": type_name(int(kind)) if kind.strip().isdigit() else (kind.strip().upper() or "TYPE?"), "pid": event["pid"], "record": event["record"]}
+        question = {"name": _name(name), "type": type_name(int(kind)) if kind.strip().isdigit() else (kind.strip().upper() or "TYPE?"), "pid": event["pid"], "record": event["record"], "time": event.get("time")}
         if "QueryOptions" in event["data"]:
             question["options"] = _options_of(event["data"]["QueryOptions"])
         found.append(question)
@@ -406,10 +426,47 @@ def tree_for_run(root_pid: int, linux: bool, subreaper: Callable[[], bool] = bec
     return ProcessTree(root_pid, adopter_pid=os.getpid() if linux and subreaper() else None, **more)
 
 
+def holder(lives: Sequence[Any], at: float) -> Optional[Any]:
+    """Who had a number at the time ``at``: of the lives of that number, in the order of their births, the last one born at ``at`` or before; None when none was born yet."""
+    found = None
+    for life in lives:
+        if life.created <= at:
+            found = life
+    return found
+
+
+@dataclasses.dataclass(frozen=True)
+class Life:
+    """One process that had a number: when it was born, its image name, whether it is of the run, and its role for the groups of questions (``role_of_command``, None for a browser or the core)."""
+    created: float
+    name: str
+    of_the_run: bool
+    role: Optional[str] = None
+
+
+class Processes(Dict[int, str]):
+    """``{pid: name}`` of the processes the run had (``ProcessTree.stop``), with ``lives``: for each of those numbers every ``Life`` it had while the tree was read, in the order of their births."""
+
+    def __init__(self, names: Mapping[int, str], lives: Mapping[int, Sequence[Life]]) -> None:
+        super().__init__(names)
+        self.lives: Dict[int, Tuple[Life, ...]] = {pid: tuple(found) for pid, found in lives.items()}
+
+
+@dataclasses.dataclass(frozen=True)
+class _Member:
+    """A life as the reader keeps it: what ``Life`` is made of."""
+    created: float
+    name: str
+    ppid: int
+    command: Optional[List[str]]
+    of_the_run: bool
+
+
 class ProcessTree:
     """The processes of a run: the root and, each ``TREE_STEP_S``, every process whose parent is already in the set, to the fixed point of that reading. A parent that has ended does not take its child out of the set (the launcher of Firefox
     on Windows ends and leaves the browser an orphan whose ``ppid`` is still its pid), and the set only grows: a process that started and ended between two readings is missed, the reading that is made once more when ``stop`` is called is
-    the last. A process joins only if it was created after its parent, so a pid that the system gave again to a process that has nothing to do with the run is not taken for the parent of one.
+    the last. A process is a number and the time of its birth: a number that the system gave again is a new life, and the parent of a process is the life that had its ``ppid`` when it was born, so a process that has nothing to do with the run is not taken for the parent of one. A number that was of the run and is now
+    held by a process that is not of it has that life too, so that its events are not given to the run.
 
     The command line of each process is read once, when it joins (``read_command``; only the real reader of the processes of the machine reads them), so that ``roles`` can tell the processes of the pings and of the generator from the browser and the core. A process of the browser whose
     command line could not be read (it ended first) is counted (``unread``), never put in the group of the browser in silence.
@@ -426,25 +483,32 @@ class ProcessTree:
         self._reap = reap if reap is not None else (_reap_child if read is _read_processes else (lambda pid: None))
         self._adopted: List[int] = []
         self._step_s = step_s
-        self._members: Dict[int, Tuple[str, float]] = {}
-        self._parents: Dict[int, int] = {}
-        self._commands: Dict[int, Optional[List[str]]] = {}
+        self._members: Dict[int, List[_Member]] = {}      # for each number the run had, its lives in the order of their births
         self._stopped = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="process-tree-%d" % root_pid, daemon=True)
 
     def _join(self, pid: int, ppid: int, name: str, created: float) -> None:
-        self._members[pid] = (name, created)
-        self._parents[pid] = ppid
-        self._commands[pid] = self._read_command(pid)
+        self._members.setdefault(pid, []).append(_Member(created, name, ppid, self._read_command(pid), True))
+
+    def _is_new(self, pid: int, created: float) -> bool:
+        """A process not yet known: a number never seen, or one seen with an earlier birth (the system gave the number again)."""
+        lives = self._members.get(pid)
+        return not lives or created > lives[-1].created
+
+    def _is_child_of_the_run(self, ppid: int, created: float, now: Mapping[int, float]) -> bool:
+        """The process that had the number ``ppid`` when the child was born is of the run. ``now`` (number to birth, this reading): a later life of that number, born before the child, that the set has not taken is not yet told apart and the child waits for it."""
+        parent = holder(self._members.get(ppid, ()), created)
+        return parent is not None and parent.of_the_run and not parent.created < now.get(ppid, parent.created) <= created
 
     def _is_orphan_of_the_run(self, ppid: int, name: str, created: float) -> bool:
         """A process of the browser that the adopter took when its parent ended and that started after the root of the tree: an orphan of the run (``adopter_pid``)."""
         root = self._members.get(self.root_pid)
-        return self._adopter_pid is not None and ppid == self._adopter_pid and root is not None and created >= root[1] and name.lower().startswith(BROWSER_IMAGE_PREFIX)
+        return self._adopter_pid is not None and ppid == self._adopter_pid and root is not None and created >= root[0].created and name.lower().startswith(BROWSER_IMAGE_PREFIX)
 
     def observe(self) -> None:
         """One reading of the processes of the machine added to the set."""
-        processes = self._read()
+        processes = self._read()      # a number that was given again is seen as such because ``ppid`` is read with it: ``psutil`` checks the identity of the process for ``Process.ppid`` and ``process_iter`` makes it anew at the next step, so ``ppid`` stays in ``_read_processes``
+        now = {pid: created for pid, _ppid, _name, created in processes}
         for pid, ppid, name, created in processes:
             if pid == self.root_pid and pid not in self._members:
                 self._join(pid, ppid, name, created)
@@ -452,15 +516,18 @@ class ProcessTree:
         while grown:
             grown = False
             for pid, ppid, name, created in processes:
-                if pid in self._members:
+                if not self._is_new(pid, created):
                     continue
-                if ppid in self._members and created >= self._members[ppid][1]:
+                if self._is_child_of_the_run(ppid, created, now):
                     self._join(pid, ppid, name, created)
                     grown = True
                 elif self._is_orphan_of_the_run(ppid, name, created):
                     self._join(pid, ppid, name, created)
                     self._adopted.append(pid)
                     grown = True
+        for pid, ppid, name, created in processes:      # after the fixed point, because a parent may join in the same reading: a number of the run that a process outside it holds now
+            if pid in self._members and self._is_new(pid, created):
+                self._members[pid].append(_Member(created, name, ppid, None, False))
 
     def _loop(self) -> None:
         while True:
@@ -471,21 +538,27 @@ class ProcessTree:
     def start(self) -> None:
         self._thread.start()
 
-    def stop(self) -> Dict[int, str]:
-        """Ends the reader, reads once more and gives ``{pid: name}`` of every process the run had."""
+    def stop(self) -> Processes:
+        """Ends the reader, reads once more and gives ``{pid: name}`` of every process the run had (``Processes``: with the lives of each number)."""
         self._stopped.set()
         if self._thread.is_alive():
             self._thread.join(TREE_JOIN_S)
         self.observe()
         for pid in self._adopted:      # the orphans of the run that have ended are zombies of the test: waited for once the last reading has seen them
             self._reap(pid)
-        return {pid: name for pid, (name, _created) in self._members.items()}
+        roles = self._roles_of_lives()
+        return Processes({pid: member.name for pid, member in self._of_the_run()},
+                         {pid: [Life(m.created, m.name, m.of_the_run, roles.get((pid, m.created))) for m in found] for pid, found in self._members.items()})
+
+    def _of_the_run(self) -> List[Tuple[int, _Member]]:
+        """``(pid, life)`` of each process of the run, in the order of their births."""
+        return sorted(((pid, m) for pid, found in self._members.items() for m in found if m.of_the_run), key=lambda item: item[1].created)
 
     def processes(self) -> Dict[str, int]:
         """How many processes of the tree are of each role, by their own command line (``role_of_command``): ``{"ping": 3, "generator": 1}``, both always there, 0 for none. A process of the pings or of the generator is counted once, and so is not each ``-contentproc`` child of it."""
         found = {ROLE_PING: 0, ROLE_GENERATOR: 0}
-        for pid, (name, _created) in self._members.items():
-            role = role_of_command(name, self._commands.get(pid))
+        for _pid, member in self._of_the_run():
+            role = role_of_command(member.name, member.command)
             if role is not None:
                 found[role] += 1
         return found
@@ -493,23 +566,27 @@ class ProcessTree:
     def unread(self) -> int:
         """How many processes of the tree are of the browser (the image name starts with ``BROWSER_IMAGE_PREFIX``) and have no command line read (it ended before the reader got to it, or the system did not say): nothing tells whether each was a ping process, the generator or a
         process of the browser, and ``role_of_command`` gives them none. The count is kept in the record (``UNREAD``) and a run that has any does not judge an excess of questions beyond the declared groups."""
-        return sum(1 for pid, (name, _created) in self._members.items() if name.lower().startswith(BROWSER_IMAGE_PREFIX) and not self._commands.get(pid))
+        return sum(1 for _pid, member in self._of_the_run() if member.name.lower().startswith(BROWSER_IMAGE_PREFIX) and not member.command)
 
     def process_counts(self) -> Dict[str, int]:
         """``processes`` plus ``UNREAD``: what the record of the run keeps (``record["machine_resolver"]["processes"]``)."""
         return dict(self.processes(), **{UNREAD: self.unread()})
 
-    def roles(self) -> Dict[int, str]:
-        """``{pid: role}`` of the processes that are of the pings or of the generator, a ``-contentproc`` child of one of them included (a socket process of a ping asks the resolver for its parent): the group of the questions of that process in ``windows_record``."""
-        found: Dict[int, str] = {}
-        for pid in sorted(self._members, key=lambda p: self._members[p][1]):
-            name, _created = self._members[pid]
-            role = role_of_command(name, self._commands.get(pid))
-            if role is None and any(part.lower().startswith(("-contentproc", "--contentproc")) for part in (self._commands.get(pid) or ())):
-                role = found.get(self._parents.get(pid, 0))
+    def _roles_of_lives(self) -> Dict[Tuple[int, float], str]:
+        """``{(pid, birth): role}`` of the processes that are of the pings or of the generator, a ``-contentproc`` child of one of them included (a socket process of a ping asks the resolver for its parent, the life that had its ``ppid`` when it was born)."""
+        found: Dict[Tuple[int, float], str] = {}
+        for pid, member in self._of_the_run():
+            role = role_of_command(member.name, member.command)
+            if role is None and any(part.lower().startswith(("-contentproc", "--contentproc")) for part in (member.command or ())):
+                parent = holder(self._members.get(member.ppid, ()), member.created)
+                role = found.get((member.ppid, parent.created)) if parent is not None else None
             if role is not None:
-                found[pid] = role
+                found[(pid, member.created)] = role
         return found
+
+    def roles(self) -> Dict[int, str]:
+        """``{pid: role}`` of ``_roles_of_lives``, the latest life of a number that has one. The reading of the questions takes the role from the life (``Processes.lives``)."""
+        return {pid: role for (pid, _created), role in sorted(self._roles_of_lives().items(), key=lambda item: item[0][1])}
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the question of the test
@@ -545,6 +622,19 @@ def _pair(name: str, kind: str) -> str:
     return "%s/%s" % (name, kind)
 
 
+def _names_of_the_run(tree: Mapping[int, str]) -> List[str]:
+    """The image names of the processes of the run: every life of it when the tree has its lives (a number that was given again still tells that the run had the browser)."""
+    lives = getattr(tree, "lives", None)
+    return list(tree.values()) if lives is None else [life.name for found in lives.values() for life in found if life.of_the_run]
+
+
+def _why_kept_out(lives: Sequence[Life], life: Optional[Life], at: float) -> str:
+    """Why an event at ``at`` of a number of the run is of no process of it: ``life`` is who had the number then."""
+    if life is None:
+        return "%.3f s before the birth of %s" % (lives[0].created - at, lives[0].name)
+    return "%.3f s after the birth of %s, which is not of the run" % (at - life.created, life.name)
+
+
 def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harness_pid: int, probe: str, lab_dns_slice: Sequence[Dict[str, Any]],
                    name_of: Callable[[int], Optional[str]] = lambda pid: None, channel: Optional[Dict[str, Any]] = None, roles: Optional[Mapping[int, str]] = None,
                    processes: Optional[Mapping[str, int]] = None) -> Dict[str, Any]:
@@ -560,7 +650,10 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
     ``counts`` is the ENTRIES of the cache of necko, not the events: on Windows an entry is three events for each type (the resolution, and the "second async lookup for TTL" that is one more ``getaddrinfo`` and one ``DnsQuery_A`` with
     ``DNS_QUERY_DONT_RESET_TTL_VALUES`` in ``QueryOptions``: ``nsHostResolver.cpp:1665-1681``, ``GetAddrInfo.cpp:418-441`` and ``:140-158``), and every renewal of an entry adds two (the lab's TTL is 1 s), so the events measure the time of the run and not the
     product. ``counts`` = events with no flag minus events with it; ``ttl`` (only where the events carry ``QueryOptions``) = the events with the flag, the declared group of the questions of the TTL (``TTL_COLUMN``, judged by ``_ttl_findings``). An event
-    that has the flag and no resolution is a reading that does not hold, a lab error, never a zero."""
+    that has the flag and no resolution is a reading that does not hold, a lab error, never a zero.
+
+    A ``tree`` with its lives (``Processes``, what ``ProcessTree.stop`` gives) says who had a number at the time of each event: the name, the role and whether it is of the run are those of that life (``holder``), and ``KEPT_OUT`` lists the events of a number of the run that are of no process of it at their time (they are in
+    ``other``). An event of a number of the run with no time is a lab error. A plain ``{pid: name}`` is read by the number alone, with ``roles``."""
     asked = _name(probe)
     seen = [e for e in events if e["name"] == asked]
     pids = sorted({e["pid"] for e in seen})
@@ -575,19 +668,32 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
         lab_error = "the events of the name %s carry the process ids %s and none is the process of the test (%d): the id in the header of an event is not the process that asked, so a reading by process would find no question in silence" % (asked, pids, harness_pid)
     elif asked not in {_name(r.get("name", "")) for r in lab_dns_slice}:
         lab_error = "the lab's DNS did not see the name %s that the test asked: the question did not leave the machine by the road of a browser" % asked
-    elif not any(name.lower().startswith(BROWSER_IMAGE_PREFIX) for name in tree.values()):
+    elif not any(name.lower().startswith(BROWSER_IMAGE_PREFIX) for name in _names_of_the_run(tree)):
         lab_error = "the tree of the run holds no process of the browser (%s): a tree that does not see the browser proves nothing" % ", ".join("%d %s" % (pid, name) for pid, name in sorted(tree.items()))
     counted, other = set(), set()
     asked_by: Dict[str, Dict[str, List[int]]] = {"browser": {}, "core": {}}      # group -> pair -> [events with no flag, events with ``DONT_RESET_TTL_VALUES``]
     options_read = False
+    lives: Optional[Mapping[int, Sequence[Life]]] = getattr(tree, "lives", None)
+    kept_out: List[str] = []
     for event in events:
         if event["name"] == asked:
             continue
         if event["pid"] in tree:
             pair = _pair(event["name"], event["type"])
+            name, role = tree[event["pid"]], (roles or {}).get(event["pid"])
+            if lives is not None:
+                at = event.get("time")
+                if at is None:
+                    lab_error = lab_error or "an event %d of %s of the number %d, which the run had, says no time (%s): whether the run's process had the number then cannot be told" % (EVENT_DNS_QUERY, CHANNEL, event["pid"], pair)
+                    continue
+                life = holder(lives[event["pid"]], at)
+                if life is None or not life.of_the_run:
+                    kept_out.append("%s %d: %s" % (pair, event["pid"], _why_kept_out(lives[event["pid"]], life, at)))
+                    other.add("%s %d%s" % (pair, event["pid"], " " + life.name if life is not None else ""))
+                    continue
+                name, role = life.name, life.role
             counted.add(pair)
-            role = (roles or {}).get(event["pid"])
-            group = asked_by.setdefault(role, {}) if role in (ROLE_PING, ROLE_GENERATOR) else asked_by["browser" if tree[event["pid"]].lower().startswith(BROWSER_IMAGE_PREFIX) else "core"]
+            group = asked_by.setdefault(role, {}) if role in (ROLE_PING, ROLE_GENERATOR) else asked_by["browser" if name.lower().startswith(BROWSER_IMAGE_PREFIX) else "core"]
             flagged = 0
             if "options" in event:
                 options_read = True
@@ -618,6 +724,8 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
         found["ttl"] = ttl
     if processes is not None:
         found["processes"] = dict(processes)
+    if lives is not None:
+        found[KEPT_OUT] = sorted(kept_out)
     return found
 
 

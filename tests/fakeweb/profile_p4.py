@@ -44,6 +44,11 @@ BLOCKED = ("image", "media")
 HANG_GUARD_MS = 120000
 #: What a page of the site says once its noise is done (journey_site.DET_JS; at once on a page without noise).
 NOISE_DONE = "window.__noiseDone === true"
+#: What the walk tells a page before it closes its tab: from its `pagehide` it then sends the keep-alive POST and not the beacon (journey_site.DET_JS, stage 10), so the walk waits
+#: for a request that Firefox does carry out. A beacon is opened through the process of the page (`HttpChannelParent::DoAsyncOpen` waits for the background channel of the child,
+#: and `ActorDestroy` fails the open), and that process goes with the tab: run 50968541217 (Windows, step 10) had the POST after 11 ms and never the beacon. A keep-alive fetch
+#: is carried out by the parent process (`FetchService`). A page left with a navigation keeps its process, and sends both.
+TAB_CLOSES = "(window.__tabCloses = true)"
 FIELDS = ["ok", "url", "title", "marker", "cookies", "history_length", "pages", "idle"]
 
 
@@ -71,7 +76,7 @@ def wait_for_pagehide_requests(at_least, guard_ms=HANG_GUARD_MS, what="the pages
 
 
 def noisy_documents_left(j, walk):
-    """How many documents with the noise the walk has left (each sends two requests from its `pagehide`), from the site's own record of `walk`: the HTML answers to a
+    """How many documents with the noise the walk has left, from the site's own record of `walk`: the HTML answers to a
     navigation (`journey_site.NAVIGATION`, status 200, `text/html`, no `noise=0`) minus the pages of the context that are still open on the site."""
     state = journey_site.STATE
     with state.lock:
@@ -83,6 +88,12 @@ def noisy_documents_left(j, walk):
     except Exception:
         still_open = 0
     return max(0, served - still_open)
+
+
+def pagehide_requests_due(j, walk):
+    """How many requests the documents with the noise that the walk has left send from their `pagehide`: two for each one left with a navigation (a beacon and a keep-alive POST),
+    one for each tab the walk closed (the POST: TAB_CLOSES)."""
+    return 2 * noisy_documents_left(j, walk) - j.noisy_tabs_closed
 
 
 def install_route(context):
@@ -235,6 +246,8 @@ def last_request_seen(began):
 class Journey:
     #: The deadline of every wait without a time of its own (HANG_GUARD_MS); a test that makes a hang cheap gives a smaller one.
     hang_guard_ms = HANG_GUARD_MS
+    #: How many tabs with the noise the walk has closed (`pagehide_requests_due`).
+    noisy_tabs_closed = 0
 
     def __init__(self, context, page, a, o, hang_guard_ms=HANG_GUARD_MS):
         self.ctx, self.page, self.a, self.o = context, page, a, o
@@ -269,11 +282,13 @@ class Journey:
         return StageTimeout("%s did not finish in %g s (hang guard) on %s\nlast request the site saw: %s"
                             % (name, self.hang_guard_ms / 1000, self.norm(url) or "a page that is gone", last_request_seen(began)))
 
-    def leave(self, act, page=None):
+    def leave(self, act, page=None, closes=False):
         """The one point from which the walk leaves a page (`page`, default the walk's page): it waits until the page has declared its
-        noise done (NOISE_DONE), then runs `act`, the click, the key, the back or forward, the close that leaves it."""
+        noise done (NOISE_DONE), then runs `act`, the click, the key, the back or forward, the close that leaves it. With `closes`, `act` closes the
+        tab: the page is told so in the same wait, once its noise is done (TAB_CLOSES)."""
         pg = page or self.page
-        self.stage("noise done", lambda: pg.wait_for_function(NOISE_DONE, timeout=self.hang_guard_ms), page=pg)
+        ready = NOISE_DONE + " && " + TAB_CLOSES if closes else NOISE_DONE
+        self.stage("noise done", lambda: pg.wait_for_function(ready, timeout=self.hang_guard_ms), page=pg)
         return act()
 
     def navigate(self, act, what="click", **expect):
@@ -411,12 +426,13 @@ class Journey:
 
         def cleanup():
             before = pagehide_requests()
-            self.leave(tab.close, page=tab)
+            self.leave(tab.close, page=tab, closes=True)
             if noisy:
-                # The closed tab's pagehide sends two requests (a beacon and a keep-alive POST) that reach the server after close() has returned. The walk goes on to the
-                # next step when the server has both, so they are the requests of THIS step: with no wait they landed in the next step in most walks and in this one in
+                # The closed tab's pagehide sends one request, the keep-alive POST (TAB_CLOSES), that reaches the server after close() has returned. The walk goes on to the
+                # next step when the server has it, so it is a request of THIS step: with no wait what the tab sent landed in the next step in most walks and in this one in
                 # some (A/A run 44982522362, Windows seed 6). An event of the site, not a delay; the guard reached is a red step ("cleanup: ...").
-                wait_for_pagehide_requests(before + 2, self.hang_guard_ms, "the closed tab")
+                self.noisy_tabs_closed += 1
+                wait_for_pagehide_requests(before + 1, self.hang_guard_ms, "the closed tab")
             self.extra["pages_after_close"] = len(self.ctx.pages)
 
         return tab, cleanup
@@ -626,40 +642,53 @@ async def _race(page_impl, tracer, n, walk, state, guard_ms):
             busy.cancel()
 
 
-def hung_message(j, pg, n, tracer, walk, state, noise_seen, exc):
-    """The report of a hung step. The first line names the step's page and the guard and nothing that changes between runs; the others say what the client saw."""
+def timed_out(exc):
+    """True when a wait ended because its time ran out (the hang guard), as the client words it."""
+    return bool(re.search(r"Timeout \d+ms exceeded", first_line(exc)))
+
+
+def hung_facts(j, n, tracer, walk, state, noise_seen, exc):
+    """What a hung step saw, as data: `hung_message` prints it and `judge` reads it (never compared, not in FIELDS)."""
+    try:
+        _busy, detail = busy_now(tracer, n, walk, state)
+    except Exception as problem:
+        detail = {"holds": ["not readable: %s" % first_line(problem)], "unheard": []}
+    return {"noise_done": noise_seen, "timed_out": timed_out(exc), "open": list(tracer.snapshot()),
+            "holds": [j.norm(u) for u in detail["holds"]], "unheard": [[j.norm(u), c, e] for u, c, e in detail["unheard"]]}
+
+
+def hung_message(j, pg, n, tracer, facts, exc):
+    """The report of a hung step. The first line names the step's page and the guard and nothing that changes between runs; the others say what the client saw
+    (`facts`, `hung_facts`)."""
     try:
         url = pg.url
     except Exception:
         url = None
     lines = ["neither networkidle nor a held request after %g s (hang guard) on %s" % (j.hang_guard_ms / 1000, j.norm(url) or "a page that is gone")]
-    try:
-        _busy, detail = busy_now(tracer, n, walk, state)
-    except Exception as problem:
-        detail = {"holds": ["not readable: %s" % first_line(problem)], "unheard": []}
     last = tracer.last
     lines += [
-        "window.__noiseDone seen true: %s" % ("yes" if noise_seen else "no"),
+        "window.__noiseDone seen true: %s" % ("yes" if facts["noise_done"] else "no"),
         "the wait that ended it: %s" % first_line(exc),
-        "requests open per the client: %s" % ("; ".join(tracer.snapshot()) or "none"),
-        "holds open until a later step: %s" % ("; ".join(j.norm(u) for u in detail["holds"]) or "none"),
+        "requests open per the client: %s" % ("; ".join(facts["open"]) or "none"),
+        "holds open until a later step: %s" % ("; ".join(facts["holds"]) or "none"),
         "closed by the site in this step, end not heard by the client: %s" % (
-            "; ".join("%s (closed %d, ends heard %d)" % (j.norm(u), c, e) for u, c, e in detail["unheard"]) or "none"),
+            "; ".join("%s (closed %d, ends heard %d)" % (u, c, e) for u, c, e in facts["unheard"]) or "none"),
         "last request event the client heard: %s" % ("none" if last is None else "%s %s %s" % (last[0], last[1], j.norm(last[2]))),
     ]
     return "\n".join(lines)
 
 
 def decide(j, tracer, pg, n, walk, state):
-    """The outcome of step `n`: `("idle" | "busy", None)`, or `(None, message)` when the step is hung. It waits for the page's noise to be declared done (as `Journey.leave`
+    """The outcome of step `n`: `("idle" | "busy", None, None)`, or `(None, message, facts)` when the step is hung. It waits for the page's noise to be declared done (as `Journey.leave`
     does), then races idle against busy (`_race`); a failure of either wait, or of the race, is a hung step with the message of `hung_message`."""
     noise_seen = False
     try:
         j.stage("noise done", lambda: pg.wait_for_function(NOISE_DONE, timeout=j.hang_guard_ms), page=pg)
         noise_seen = True
-        return pg._sync(_race(pg._impl_obj, tracer, n, walk, state, j.hang_guard_ms)), None
+        return pg._sync(_race(pg._impl_obj, tracer, n, walk, state, j.hang_guard_ms)), None, None
     except Exception as exc:
-        return None, hung_message(j, pg, n, tracer, walk, state, noise_seen, exc)
+        facts = hung_facts(j, n, tracer, walk, state, noise_seen, exc)
+        return None, hung_message(j, pg, n, tracer, facts, exc), facts
 
 
 def outcome_word(rec):
@@ -704,9 +733,9 @@ def run_round(j, tracer, round_no, step_log=None):
             if step_log is not None:
                 rec["idle_error"] = rec["not_measured"]
         else:
-            outcome, message = decide(j, tracer, pg, n, walk, journey_site.STATE)
+            outcome, message, facts = decide(j, tracer, pg, n, walk, journey_site.STATE)
             if outcome is None:       # neither idle nor busy: never one of them, and red (`verdict`)
-                rec["idle"], rec["hung"] = None, message
+                rec["idle"], rec["hung"], rec["hung_facts"] = None, message, facts
                 if step_log is not None:
                     rec["idle_error"] = message.splitlines()[0]
             else:
@@ -738,10 +767,10 @@ def run_round(j, tracer, round_no, step_log=None):
             out[-1]["ok"] = False
             out[-1]["error"] = "end of the walk: " + first_line(exc)
     if tracer.events is not None:
-        # read once, at the end: a request fired on pagehide reaches the server after its step's own work is done. The walk waits for the event: the site has the two requests
-        # that each document it left sends (`noisy_documents_left`, from the site's own record). The guard reached is red, with how many came out of how many.
+        # read once, at the end: a request fired on pagehide reaches the server after its step's own work is done. The walk waits for the event: the site has the requests
+        # that each document it left sends (`pagehide_requests_due`, from the site's own record). The guard reached is red, with how many came out of how many.
         try:
-            wait_for_pagehide_requests(2 * noisy_documents_left(j, walk), j.hang_guard_ms, "the documents the walk left", walk=walk)
+            wait_for_pagehide_requests(pagehide_requests_due(j, walk), j.hang_guard_ms, "the documents the walk left", walk=walk)
         except StageTimeout as exc:
             if out:
                 out[-1]["ok"] = False
@@ -767,25 +796,31 @@ def drive(browser, origin_a, origin_o, rounds=1, trace=False, client_log=None, s
             page = context.new_page()
             records += run_round(Journey(context, page, origin_a, origin_o, hang_guard_ms), tracer, r, step_log)
         finally:
-            # Every page of the site still open with its noise sends two requests from its pagehide as the context closes it (a beacon and a keep-alive
-            # POST), and they reach the server after close() has returned. The walk returns when the server has them, so they are the requests of the
+            # Every page of the site still open with its noise closes with the context: it is told so first (TAB_CLOSES) and sends one request from its pagehide, the
+            # keep-alive POST, which reaches the server after close() has returned. The walk returns when the server has one for each page, so they are the requests of the
             # last step: with no wait one of them landed after the walk, in the lab's "end" (run 47209890618, Windows seed 2). An event, not a delay.
+            late, leaving = None, 0
             try:
-                leaving = 2 * sum(1 for p in context.pages if p.url.startswith((origin_a, origin_o)) and "noise=0" not in p.url)
+                still_open = [p for p in context.pages if p.url.startswith((origin_a, origin_o)) and "noise=0" not in p.url]
             except Exception:
-                leaving = 0
+                still_open = []
+            for p in still_open:
+                try:
+                    p.wait_for_function(TAB_CLOSES, timeout=hang_guard_ms)
+                    leaving += 1
+                except Exception as exc:        # red and not silent; what such a page sends is not known, so it is not waited for
+                    late = late or StageTimeout("a page could not be told that its tab closes: " + first_line(exc))
             before = pagehide_requests() if leaving else 0
             try:
                 context.close()
             except Exception:
                 leaving = 0
-            late = None
             if leaving:
                 try:
                     wait_for_pagehide_requests(before + leaving, hang_guard_ms, "the pages of the context that closed")
                 except StageTimeout as exc:
-                    late = exc
-        if late is not None and records:        # the guard reached: red, with how many came out of how many (the records are the walk's, in hand only here)
+                    late = late or exc
+        if late is not None and records:        # red, with how many came out of how many or the page that could not be told (the records are the walk's, in hand only here)
             records[-1]["ok"] = False
             records[-1]["error"] = records[-1]["error"] or ("end of the walk: " + first_line(late))
     return records
@@ -963,7 +998,7 @@ def _flat(rec):
 def synthesize_stock(candidate, not_idle_steps):
     """Stock as pages.json declares it: every step ok, idle everywhere except the declared steps. Only these two fields
     are then compared (the other fields are copied from the candidate, `hung` not: a step that hung on ours says nothing about stock)."""
-    return [{k: v for k, v in dict(c, ok=True, idle=c["n"] not in not_idle_steps).items() if k != "hung"} for c in candidate]
+    return [{k: v for k, v in dict(c, ok=True, idle=c["n"] not in not_idle_steps).items() if k not in ("hung", "hung_facts")} for c in candidate]
 
 
 def verdict(candidate, stock, not_idle_steps):
@@ -986,7 +1021,7 @@ def verdict(candidate, stock, not_idle_steps):
             if cf.get(k) != sf.get(k):
                 fails.append((c["round"], c["n"], k, sf.get(k), cf.get(k)))
     for s in stock:
-        if s.get("hung"):       # its own row, never an `idle` row: that one goes to `_lost_networkidle` and could be excused
+        if s.get("hung"):       # its own row; `judge` asks `_lost_networkidle` of it too, with the facts of the hung step
             broken.append((s["round"], s["n"], "hung", s["hung"]))
         if not s["ok"]:
             broken.append((s["round"], s["n"], "ok", s["error"]))
@@ -1001,17 +1036,29 @@ def verdict(candidate, stock, not_idle_steps):
 # The one exception to "stock is what pages.json declares" ------------------------------------------------------------------
 # The stock client reports `networkidle` when no request has been open for a while. On a step declared idle it sometimes does not,
 # although nothing is open and nothing has happened for many seconds (run 49135577921, step 13: 217 events, no request open, 9.7 s of
-# silence before the limit): the client lost the event, which is a fault of the control and not of ours.
+# silence before the limit; run 50956850522, step 17: hung for the 120 s of the guard): the client lost the event, which is a fault of
+# the control and not of ours. Why, in its driver (`coreBundle.js`, per frame):
+# 1. the timer of `_startNetworkIdleTimer` sets `_firedNetworkIdleSelf` and `_recalculateNetworkIdle` adds `networkidle` to `_firedLifecycleEvents`;
+# 2. a request of the frame starts: `_inflightRequestStarted` calls `_stopNetworkIdleTimer`, which sets `_firedNetworkIdleSelf` back to false
+#    and leaves `networkidle` among the fired events;
+# 3. the request ends: `_inflightRequestFinished` calls `_startNetworkIdleTimer`, which returns at once because `networkidle` is already fired: no timer;
+# 4. any frame changes state: `_recalculateNetworkIdle` finds `_firedNetworkIdleSelf` false and DELETES `networkidle`. Nothing gives it back until
+#    that frame makes another request; if it is a child frame, the whole page is never idle again.
 
 #: How long the stock client waits with no request in flight before it reports `networkidle`: read from the client's own driver,
 #: `_startNetworkIdleTimer` of the frame (playwright 1.61.0: `playwright/driver/package/lib/coreBundle.js`, the `setTimeout(..., 500)` of
 #: that method; in the sources `packages/playwright-core/src/server/frames.ts`). Never a number of ours.
+#: `_EARLY_RETURN` and `_REMOVES` are the two halves of the fault above: a driver without either of them does not lose the event this
+#: way, and `read_stock_idle_quiet_s` then gives no number, which turns the exception off.
 _QUIET_TIMER = re.compile(r"_startNetworkIdleTimer\(\)\s*\{.{0,600}?setTimeout\(.{0,300}?\}\s*,\s*(\d+)\s*\)", re.S)
+_EARLY_RETURN = re.compile(r'_startNetworkIdleTimer\(\)\s*\{.{0,200}?if\s*\(\s*this\._firedLifecycleEvents\.has\("networkidle"\)[^;{]{0,100}?\)\s*\{?\s*return\b', re.S)
+_REMOVES = re.compile(r'_recalculateNetworkIdle\([^)]*\)\s*\{.{0,1000}?this\._firedLifecycleEvents\.delete\("networkidle"\)', re.S)
 
 
 def read_stock_idle_quiet_s(driver_root=None):
     """The seconds the stock client waits, with no request open, before `networkidle`, read from the installed playwright package
-    (`driver_root`, default the `driver` folder of the package); None when it cannot be read. A None turns the exception off."""
+    (`driver_root`, default the `driver` folder of the package); None when it cannot be read, or when the driver no longer has both halves
+    of the fault (`_EARLY_RETURN`, `_REMOVES`). A None turns the exception off."""
     try:
         if driver_root is None:
             import importlib.util
@@ -1021,7 +1068,8 @@ def read_stock_idle_quiet_s(driver_root=None):
         for path in sorted(pathlib.Path(driver_root).rglob("*.js")):
             text = path.read_text(encoding="utf-8", errors="replace")
             if "_startNetworkIdleTimer" in text:
-                found.update(int(m.group(1)) for m in _QUIET_TIMER.finditer(text))
+                if _EARLY_RETURN.search(text) and _REMOVES.search(text):
+                    found.update(int(m.group(1)) for m in _QUIET_TIMER.finditer(text))
         return found.pop() / 1000.0 if len(found) == 1 else None
     except Exception:
         return None
@@ -1031,13 +1079,34 @@ def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _why_not_from_hung_facts(facts):
+    """None when the facts of a hung step leave room for a lost `networkidle` event, else what says it is something else."""
+    if not isinstance(facts, dict) or not all(isinstance(facts.get(k), list) for k in ("open", "holds", "unheard")) \
+            or not all(isinstance(facts.get(k), bool) for k in ("noise_done", "timed_out")):
+        return "the record of what the hung step saw is not whole"
+    if not facts["noise_done"]:
+        return "the noise of the page was never declared done"
+    if not facts["timed_out"]:
+        return "the wait did not end at the hang guard"
+    for key, what in (("open", "request(s) open per the client"), ("holds", "request(s) held until a later step"),
+                      ("unheard", "URL(s) closed by the site whose end the client did not hear")):
+        if facts[key]:
+            return "%d %s" % (len(facts[key]), what)
+    return None
+
+
 def _lost_networkidle(s, stock, evidence, quiet_s, not_idle_steps):
-    """(row, why): `row` when the step of `s` (a round of stock that was busy) is a lost `networkidle` event, else None and what is
+    """(row, why): `row` when the step of `s` (a round of stock that was busy, or hung) is a lost `networkidle` event, else None and what is
     missing. All must hold: the step is declared idle; stock has at least one other round on it and every other round idled; the evidence of this round exists
-    and is whole; no request of the stock client was open at the limit; no event of the client in the last `quiet_s` seconds before it."""
+    and is whole; no request of the stock client was open at the limit; no event of the client in the last `quiet_s` seconds before it. A hung step
+    must also have its facts (`hung_facts`): noise declared done, the wait ended at the guard, nothing open, held or unheard."""
     r, n = s["round"], s["n"]
     if n in not_idle_steps:
         return None, "the step is declared not idle"
+    if s.get("hung"):
+        why = _why_not_from_hung_facts(s.get("hung_facts"))
+        if why:
+            return None, why
     if not _number(quiet_s) or quiet_s <= 0:
         return None, "how long the client waits for networkidle is not known"
     other_rounds = [o for o in stock if o["n"] == n and o["round"] != r]
@@ -1083,7 +1152,7 @@ def judge(candidate, stock, not_idle_steps, evidence=None, quiet_s=None):
     """The verdict of the walks, the one `scripts/run_fakeweb.py` and `scripts/fakeweb_p4_report.py` both call. Returns a dict:
     `fails` and `broken_control` as `verdict` gives them; `ours_off_declared`: (round, step, declared idle, ours idle) wherever OUR
     browser is not in the state pages.json declares, in every round, also where stock is as ours; `stock_lost_idle`: the rounds
-    in which stock lost its networkidle event (not red; see `_lost_networkidle`), whose broken control and whose "ours idle, stock
+    in which stock lost its networkidle event, busy or hung (not red; see `_lost_networkidle`), whose broken control and whose "ours idle, stock
     busy" are dropped, nothing else of them. `evidence` is the report's (side: [{round, n, step, client}]); `quiet_s` how long the
     stock client waits (`read_stock_idle_quiet_s`)."""
     fails, broken = verdict(candidate, stock, not_idle_steps)
@@ -1091,7 +1160,7 @@ def judge(candidate, stock, not_idle_steps, evidence=None, quiet_s=None):
     kept, lost = [], []
     for row in broken:
         r, n, field, err = row
-        if field == "idle":
+        if field in ("idle", "hung"):
             found, why = _lost_networkidle(stock_by[(r, n)], stock, evidence, quiet_s, not_idle_steps)
             if found:
                 lost.append(found)

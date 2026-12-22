@@ -750,6 +750,8 @@ class Proxy:
         self._live: set = set()
         #: The (address, port) every upstream connection of this proxy was bound to on its own side: what the site sees as the peer of that connection.
         self._upstream_peers: set = set()
+        #: The two ends, (own, remote), of every upstream connection this proxy opened, one entry per connection.
+        self._upstream_links: List[Tuple[Any, Any]] = []
         #: The connection the worker thread is serving (``_serve``): ``dialled`` is the local address of that connection, which ``_record`` puts in the record of a proxy that listens at several addresses.
         self._serving = threading.local()
         self._closing = threading.Event()
@@ -775,6 +777,11 @@ class Proxy:
         """The (address, port) a site sees as the peer of each connection this proxy opened to it: how a connection a site records is traced back to the proxy that made it."""
         with self._lock:
             return set(self._upstream_peers)
+
+    def upstream_links(self) -> List[Tuple[Any, Any]]:
+        """(the (address, port) the connection left from, the (address, port) it went to) of each connection this proxy opened."""
+        with self._lock:
+            return list(self._upstream_links)
 
     # ---- life ------------------------------------------------------------------------------------------------------------------------------------
     def start(self) -> None:
@@ -1196,6 +1203,7 @@ class Proxy:
                 try:
                     with self._lock:
                         self._upstream_peers.add(tuple(sock.getsockname()[:2]))
+                        self._upstream_links.append((tuple(sock.getsockname()[:2]), tuple(sock.getpeername()[:2])))
                 except OSError:
                     sock.close()
                     raise

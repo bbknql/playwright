@@ -18,6 +18,7 @@ import asyncio
 import collections
 import gc
 import inspect
+import json
 import sys
 import types
 from pathlib import Path
@@ -241,6 +242,13 @@ def test_a_step_with_no_hold_is_not_busy_when_every_closed_request_was_heard(sta
     ctx = Context(idle_after_ms=None)
     records = walk_one_step(monkeypatch, state, ctx, a_step_with(False, ["/r?kind=json&id=a"], ["/r?kind=json&id=a"]))
     assert records[0]["idle"] is None and "holds open until a later step: none" in records[0]["hung"].splitlines()
+
+
+def test_a_hung_step_keeps_what_its_message_says_as_data(state, monkeypatch):
+    records = walk_one_step(monkeypatch, state, Context(idle_after_ms=None), a_step_with(False, ["/api/items"], []))
+    facts = records[0].get("hung_facts")
+    assert facts == {"noise_done": True, "timed_out": True, "open": ["fetch api/items"], "holds": [], "unheard": [["A/api/items", 1, 0]]}, records[0]
+    assert "closed by the site in this step, end not heard by the client: A/api/items (closed 1, ends heard 0)" in records[0]["hung"].splitlines()
 
 
 # (c) nothing in the guard is hung ------------------------------------------------------------------------------------------------------------------------------
@@ -504,18 +512,99 @@ def lost_evidence(round_no=1, n=13):
                        "step": {"m_step_start": 10.0, "m_idle_end": 30.0, "in_flight_at_idle_end": []}}]}
 
 
-def test_a_hung_stock_step_is_a_broken_control_of_its_own_even_when_an_idle_row_would_be_excused():
-    """The evidence is what excuses a lost networkidle event (nothing open, 18 s of silence, another round idle): the same record that only failed to idle is excused, and the hung one is not."""
-    not_idle = []
-    lost = [rec(1, 13, False), rec(2, 13, True)]
-    excused = profile_p4.judge([rec(1, 13, True), rec(2, 13, True)], lost, not_idle, lost_evidence(), 0.5)
-    assert excused["broken_control"] == [] and [row["n"] for row in excused["stock_lost_idle"]] == [13], "the case that is excused when stock only failed to idle"
-    hung = [rec(1, 13, None, hung=HUNG), rec(2, 13, True)]
-    verdict_rows = profile_p4.judge([rec(1, 13, True), rec(2, 13, True)], hung, not_idle, lost_evidence(), 0.5)
-    assert verdict_rows["broken_control"] == [(1, 13, "hung", HUNG)]
-    assert verdict_rows["stock_lost_idle"] == [] and verdict_rows["fails"] == [], "ours is not judged against a step stock did not decide"
-    fails, broken = profile_p4.verdict([rec(1, 13, True)], [rec(1, 13, None, hung=HUNG)], not_idle)
-    assert broken == [(1, 13, "hung", HUNG)] and fails == []
+def hung_facts(**more):
+    """What a hung step of stock saw when nothing but the client's lost event is left to explain it."""
+    facts = {"noise_done": True, "timed_out": True, "open": [], "holds": [], "unheard": []}
+    facts.update(more)
+    return facts
+
+
+def hung_stock(facts, n=13):
+    return [rec(1, n, None, hung=HUNG, **({} if facts is None else {"hung_facts": facts})), rec(2, n, True)]
+
+
+def judged_hung(stock, evidence, quiet_s=0.5, not_idle=(), n=13):
+    return profile_p4.judge([rec(1, n, True), rec(2, n, True)], stock, list(not_idle), evidence, quiet_s)
+
+
+def test_a_hung_stock_step_with_nothing_left_to_wait_for_is_a_lost_networkidle_event():
+    """The driver deletes `networkidle` and never gives it back (`_recalculateNetworkIdle`): since the walk has no limit of its own, the client
+    that lost it hangs at the guard instead of being recorded busy, and the exception has to hold for that row too."""
+    judged = judged_hung(hung_stock(hung_facts()), lost_evidence())
+    assert judged["broken_control"] == [] and judged["fails"] == [] and judged["ours_off_declared"] == []
+    assert [(row["round"], row["n"], row["open_requests"], row["silence_s"]) for row in judged["stock_lost_idle"]] == [(1, 13, 0, 18.0)]
+    fails, broken = profile_p4.verdict([rec(1, 13, True)], [rec(1, 13, None, hung=HUNG)], [])
+    assert broken == [(1, 13, "hung", HUNG)] and fails == [], "the comparison alone still reports it: the excuse is the judge's"
+
+
+def _other_round_busy(case):
+    case["stock"][1]["idle"] = False
+
+
+def _short_silence(case):
+    case["evidence"]["stock"][0]["client"] = [{"m": 29.9}]
+
+
+def _open_at_the_limit(case):
+    case["evidence"]["stock"][0]["step"]["in_flight_at_idle_end"] = [{"url": "A/x"}]
+
+
+@pytest.mark.parametrize("change, why", [
+    (dict(facts=hung_facts(noise_done=False)), "the noise of the page was never declared done"),
+    (dict(facts=hung_facts(timed_out=False)), "the wait did not end at the hang guard"),
+    (dict(facts=hung_facts(open=["GET A/x"])), "1 request(s) open per the client"),
+    (dict(facts=hung_facts(holds=["A/hold?until=20"])), "1 request(s) held until a later step"),
+    (dict(facts=hung_facts(unheard=[["A/x", 1, 0]])), "1 URL(s) closed by the site whose end the client did not hear"),
+    (dict(edit=_open_at_the_limit), "1 request(s) open at the limit"),
+    (dict(edit=_other_round_busy), "stock was not idle on this step in round 2 too"),
+    (dict(not_idle=[13]), "the step is declared not idle"),
+    (dict(edit=_short_silence), "a client event 0.100 s before the limit (the client waits 0.5 s)"),
+    (dict(evidence=None), "no evidence for the round"),
+    (dict(facts=None), "the record of what the hung step saw is not whole"),
+    (dict(facts={"noise_done": True, "open": [], "holds": []}), "the record of what the hung step saw is not whole"),
+    (dict(quiet_s=None), "how long the client waits for networkidle is not known"),
+], ids=["noise not done", "not the guard", "open request", "held request", "end not heard", "open at the limit", "other round busy",
+        "declared not idle", "short silence", "no evidence", "no facts", "facts not whole", "wait not known"])
+def test_a_hung_stock_step_that_lacks_a_condition_is_a_broken_control_that_says_why(change, why):
+    case = {"stock": hung_stock(change.get("facts", hung_facts())), "evidence": change.get("evidence", lost_evidence())}
+    if "edit" in change:
+        change["edit"](case)
+    judged = judged_hung(case["stock"], case["evidence"], change.get("quiet_s", 0.5), change.get("not_idle", ()))
+    assert judged["stock_lost_idle"] == []
+    rows = [row for row in judged["broken_control"] if row[:3] == (1, 13, "hung")]
+    assert rows == [(1, 13, "hung", "%s (not a lost networkidle event: %s)" % (HUNG, why))], judged["broken_control"]
+
+
+def lost_logs(open_requests=()):
+    """The logs `finish_p4` builds its evidence from: the stock round 1 of step 13, one client event, then 18 s of silence."""
+    step = {"round": 1, "n": 13, "m_step_start": 10.0, "m_idle_end": 30.0, "in_flight_at_idle_end": list(open_requests)}
+    return {"stock": ([{"m": 12.0}], [step]), "candidate": ([], [])}
+
+
+@pytest.mark.parametrize("open_requests, code, reader_code", [((), 0, 0), (({"url": "A/x"},), 1, 2)], ids=["lost event", "a request open"])
+def test_finish_p4_and_the_report_reader_on_a_hung_stock_step(open_requests, code, reader_code, capsys, tmp_path):
+    out_file = tmp_path / "p4.json"
+    candidate = [rec(1, 13, True), rec(2, 13, True)]
+    facts = hung_facts(open=["GET A/x"]) if open_requests else hung_facts()
+    got = runner.finish_p4(types.SimpleNamespace(out=str(out_file)), 2, candidate, hung_stock(facts), lost_logs(open_requests), [], [], quiet_s=0.5)
+    out = capsys.readouterr().out
+    text, rcode = report.journey(json.loads(out_file.read_text(encoding="utf-8")))
+    line = "stock lost its networkidle event: step 13 round 1, 1 events, 0 open requests, 18.0 s of silence"
+    assert (got, rcode) == (code, reader_code), out + text
+    assert (line in out, line in text) == (not open_requests, not open_requests), out + text
+    assert ("BROKEN CONTROL  stock step 13 round 1 (hung): " in out) == bool(open_requests)
+
+
+def test_the_cell_behind_a_double_excuses_the_hung_step_of_run_50956850522_and_prints_it(monkeypatch, capsys):
+    """Run 50956850522: the control hung on step 17 of walk 2 of 2 with no request open, the noise done and every end heard."""
+    import test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e as cell
+    monkeypatch.setattr(profile_p4, "read_stock_idle_quiet_s", lambda *a: 0.5)
+    candidate = [rec(1, 17, True), rec(2, 17, True)]
+    stock = [rec(1, 17, True), rec(2, 17, None, hung=HUNG, hung_facts=hung_facts())]
+    logs_of_cell = lost_logs()
+    logs_of_cell["stock"][1][0].update(round=2, n=17)
+    assert cell._p4_problems(candidate, stock, logs_of_cell, []) == []
+    assert "stock lost its networkidle event: step 17 round 2, " in capsys.readouterr().out
 
 
 def test_a_hung_candidate_step_is_a_fail_and_is_not_as_declared():

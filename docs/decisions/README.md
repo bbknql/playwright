@@ -26,3 +26,4 @@ the engine in [firefox_antidetect_patch](https://github.com/oss-invisible/firefo
 | [wrapper-16](wrapper-16-narrow-public-surface-core-is-the-one-implementation.md) | A narrow public surface, and the core is the one implementation. |
 | [wrapper-17](wrapper-17-a-difference-from-retail-cites-its-stock-test.md) | A written gap with retail or stock needs the test that compares it. |
 | [wrapper-18](wrapper-18-a-field-of-a-context-is-its-callers-when-the-caller-wrote-it.md) | A field of a context is its caller's when the caller wrote it; the rest follows the session. |
+| [wrapper-19](wrapper-19-the-first-number-of-the-version-is-the-engine.md) | The first number of the version is the number of the engine, and no requirement can take another. |

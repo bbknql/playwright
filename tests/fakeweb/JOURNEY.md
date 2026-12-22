@@ -33,10 +33,14 @@ The only time of the journey (profile P4) and of the hard pages (profile P2) is 
 says what was seen. A step ends idle (the client reports `networkidle`), busy (a request held until a later step is open for the client and the client has heard the end of every
 request the site closed in the step) or hung (neither within the guard, the noise never declared done, or a wait failed). A press of back or forward waits for the client's
 own answer, one press, and is pressed again only when the client answered and the URL did not change (a count, `max_presses`). The requests a page sends as it is left are
-waited for on the events of the site (`journey_site.State.cond`): the two of a closed tab, the two of each page of the context as it closes, and, in a traced walk, the two of
-each document the walk left before the site's events are read; the guard reached is red with how many came out of how many. A P2 load ends idle, unsettled (the only open request
+waited for on the events of the site (`journey_site.State.cond`): the one of a closed tab, the one of each page of the context as it closes, and, in a traced walk, those of
+each document the walk left (two after a navigation, one for a closed tab) before the site's events are read; the guard reached is red with how many came out of how many. A P2 load ends idle, unsettled (the only open request
 is one pages.json `stock_firefox_may_lose` names, the fake server saw the browser close its connection, and the client has heard the end of every other request the server closed) or hung. A
-stock step or load that hung is a broken control, one of ours is a fail.
+stock step or load that hung is a broken control, unless it lost its networkidle event (below); one of ours is a fail.
+
+A page left with a navigation sends a beacon and a keepalive POST from its `pagehide`; a page whose tab closes sends only the POST, and the walk tells it so before it closes the
+tab (`profile_p4.TAB_CLOSES`). Firefox opens the channel of a beacon through the process of the page (`HttpChannelParent::DoAsyncOpen` waits for the background channel of the
+child, `ActorDestroy` fails the open), and that process goes with the tab: the beacon may never be sent, so no walk waits for it. The parent process carries out a keepalive fetch.
 
 ## A stock client that loses its networkidle event
 
@@ -44,8 +48,10 @@ On a step declared idle the stock client sometimes does not report `networkidle`
 of the control, kept in `tests/fakeweb/p4_stock_lost_networkidle.json`). `profile_p4.judge` is the one function that decides, and
 `run_fakeweb.py` and `fakeweb_p4_report.py` both call it. Our browser is always compared with the state pages.json declares. A round of
 stock is a lost event, counted and printed as `stock lost its networkidle event` and not red, only when ALL hold, from the evidence of that
-round: the step is declared idle; stock was busy; no request of the stock client was open at the limit; no client event in the last N
-seconds before the limit, N being how long the stock client itself waits for networkidle (`read_stock_idle_quiet_s`, read from its driver);
+round: the step is declared idle; stock was busy, or it hung until the guard with the noise of the page declared done, no request held and no
+end the site made that the client did not hear; no request of the stock client was open at the limit; no client event in the last N
+seconds before the limit, N being how long the stock client itself waits for networkidle (`read_stock_idle_quiet_s`, read from its driver, which
+must still have the two halves of the fault);
 stock has at least one other round on the step and every other round idled. Two such rounds on a step, a run of a single round, or evidence
 that is missing or not whole, stay a broken control.
 

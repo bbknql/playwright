@@ -104,14 +104,18 @@ BASE = ["/etc/fonts/fonts.conf", "/etc/hosts", "/usr/lib/x86_64-linux-gnu/libc.s
 P = "/var/lib/probe/the-path"
 
 
-def built(engine: str, extra: dict | None = None, by: dict | None = None, kinds: dict | None = None, platform: str = "linux", long_launches: bool = True) -> dict:
-    """`extra`: {launch name: [paths added to it]}; `by`: {path: [kinds that touched it]} (default `parent`)."""
-    extra, by = extra or {}, by or {}
+def built(engine: str, extra: dict | None = None, by: dict | None = None, kinds: dict | None = None, platform: str = "linux", long_launches: bool = True,
+          checked: dict | None = None) -> dict:
+    """`extra`: {launch name: [paths added to it]}; `by`: {path: [kinds that touched it]} (default `parent`); `checked`: {launch name: [its `module_check` paths]}."""
+    extra, by, checked = extra or {}, by or {}, checked or {}
 
     def launch(name: str, seed: int) -> dict:
         files = sorted(set(BASE) | set(extra.get(name, [])))
-        return {"seed": seed, "steps": [{"n": 1, "name": "open home", "ok": True}], "kinds": dict(kinds or KINDS), "files": files, "ours": {}, "problems": [],
-                "touched_by": {p: by.get(p, ["parent"]) for p in files}, "inventory": []}
+        out = {"seed": seed, "steps": [{"n": 1, "name": "open home", "ok": True}], "kinds": dict(kinds or KINDS), "files": files, "ours": {}, "problems": [],
+               "touched_by": {p: by.get(p, ["parent"]) for p in files}, "inventory": []}
+        if name in checked:
+            out["module_check"] = list(checked[name])
+        return out
 
     out = {"format": host.FORMAT, "engine": engine, "platform": platform, "problems": [],
            "seeds": [launch("s%d" % s, s) for s in SEEDS], "warmup": launch("warmup", SEEDS[0])}
@@ -272,6 +276,69 @@ def test_windows_resource_manager_loaded_by_one_engine_only_is_red_on_its_module
     """`mrmcorer.dll` is in every launch of every engine on Windows: one engine that loads it in every launch where the other never does is red on the module itself."""
     report = judge(built("A", only_in(MEASURED, (MRMCORER,)), platform="win32"), built("B", platform="win32"), a_a=True)
     assert report["verdict"] == "red" and file_leaves(report) == {"file." + MRMCORER}, sorted(file_leaves(report))
+
+
+# -
+# Firefox's check of its loaded modules: the modules are judged, what only its thread opened next to them is listed.
+
+CHECK_MUI = BS.join((SYS32, "it-it", "taskschd.dll.mui"))
+CHECK_SAPI = BS.join((SYS32, "speech", "common", "en-us", "sapi.dll.mui"))
+CHECK_CAT = BS.join((SYS32, "catroot", "{f750e6c3-38ee-11d1-85e5-00c04fc295ee}", "microsoft-windows-client-package~31bf3856ad364e35~amd64~~10.0.1.cat"))
+CHECK_DIR = BS.join((SYS32, "speech", "common"))
+CHECKED = (CHECK_MUI, CHECK_SAPI, CHECK_CAT, CHECK_DIR)
+
+
+def one_engine_only(paths, checked: dict, a_a: bool = True) -> dict:
+    """The verdict on an engine that has `paths` in every measured launch (`checked`: its `module_check` per launch) and one that has none of them."""
+    a = built("firefox-77", only_in(MEASURED, paths), platform="win32", checked=checked)
+    return judge(a, built("firefox-77 again", platform="win32"), a_a=a_a, expected=[])
+
+
+@pytest.mark.parametrize("swap", (False, True))
+def test_the_a_a_of_run_50956850522_differs_only_in_what_the_check_of_the_loaded_modules_opened_and_is_green(swap):
+    """Run 50956850522 (job 157309685856): the A/A was red on the files next to the modules Firefox checked late (`.mui`, catalogs, a folder) in every launch of one run of
+    the engine and in none of the other. How many modules a launch checks is the order of two idle runnables: what only that thread opened is listed, never red."""
+    checking = built("firefox-77", only_in(MEASURED, CHECKED), platform="win32", checked=only_in(MEASURED, CHECKED))
+    plain = built("firefox-77 again", platform="win32")
+    report = judge(*((plain, checking) if swap else (checking, plain)), a_a=True)
+    assert report["verdict"] == "green", report["problems"][:6]
+    assert report["problems"] == [] and report["differences"] == [], sorted(file_leaves(report))
+    assert set(listed(report)) == set(CHECKED) and all(listed(report)[path]["watch"] is True for path in CHECKED), listed(report)
+    assert report["module_check"] == host.MODULE_CHECK
+
+
+@pytest.mark.parametrize("a_a", (True, False))
+def test_a_file_next_to_a_module_that_another_thread_of_one_engine_opened_too_is_red(a_a):
+    """Run 50956850522 (job 157309685856): only what the check alone opened is listed. A `.mui` another thread opened too is not in `module_check`, so it is judged."""
+    report = one_engine_only(CHECKED, only_in(MEASURED, (CHECK_SAPI, CHECK_CAT, CHECK_DIR)), a_a)
+    assert report["verdict"] == "red" and file_leaves(report) == {"file." + CHECK_MUI}, sorted(file_leaves(report))
+
+
+def test_one_launch_where_another_thread_opened_the_file_is_enough_to_judge_it():
+    """Run 50956850522 (job 157309685856): one launch of six in which the `.mui` is not the check's alone, and the path is judged; the catalog stays listed."""
+    checked = only_in(MEASURED, (CHECK_CAT,), (MEASURED[1:], (CHECK_MUI,)))
+    report = one_engine_only((CHECK_MUI, CHECK_CAT), checked)
+    assert report["verdict"] == "red" and file_leaves(report) == {"file." + CHECK_MUI}, sorted(file_leaves(report))
+
+
+def test_a_file_of_another_kind_that_the_thread_of_the_catalogs_opened_is_judged():
+    """Run 50956850522 (job 157309685856): the thread that opens the catalogs opens other files too (`sortdefault.nls`, in six launches of the 48 read). Only the `.mui`, the catalogs and the folders
+    above what it read are the check's; a file of another kind, a module in the folders of the catalogs, or a folder above none of them, that one engine alone opens is red."""
+    module, folder = BS.join((SYS32, "speech", "common", "sapi.dll")), BS.join((SYS32, "drivers", "etc"))
+    strange = (BS.join(("c:", "windows", "win.ini")), BS.join(("c:", "windows", "globalization", "sorting", "sortdefault.nls")), BS.join((SYS32, "new.dat")), folder,
+               BS.join((SYS32, "catroot2", "new.dll")))
+    threads = {(0, 100, path): {"9"} for path in (module, *CHECKED, *strange)}
+    checked = {path for _pid, path in host.module_check_opens(threads, {0})}
+    assert checked == set(CHECKED), sorted(checked ^ set(CHECKED))
+    report = one_engine_only((*CHECKED, *strange), only_in(MEASURED, sorted(checked)))
+    assert report["verdict"] == "red" and file_leaves(report) == {"file." + path for path in strange}, sorted(file_leaves(report))
+
+
+def test_a_module_only_one_engine_loads_is_red_whoever_reads_its_signature():
+    """Run 50956850522 (job 157309685856): a module is never the check's (the oracle leaves it out of `module_check`), so one only one engine loads stays red."""
+    module = BS.join((SYS32, "taskschd.dll"))
+    report = one_engine_only((module, CHECK_CAT), only_in(MEASURED, (CHECK_CAT,)))
+    assert report["verdict"] == "red" and file_leaves(report) == {"file." + module}, sorted(file_leaves(report))
 
 
 # -

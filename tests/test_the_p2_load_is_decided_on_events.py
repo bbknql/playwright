@@ -338,6 +338,83 @@ def test_a_stock_cell_that_hung_is_a_broken_control_even_when_what_it_had_open_i
     assert [key for key, _err in broken] == [(1, PATTERN, False, None)] and unsettled == [] and fails == []
 
 
+# a hung stock load that is the client's lost networkidle event --------------------------------------------------------------
+def lost_facts(**more):
+    facts = {"committed": True, "timed_out": True, "open": [], "unheard": [], "silence_s": 119.0}
+    facts.update(more)
+    return facts
+
+
+def lost_cell(facts=None, **more):
+    c = cell(idle=False, hung=HANG + "\nmore", **more)
+    c["hung_facts"] = lost_facts() if facts is None else facts
+    return c
+
+
+def test_a_hung_stock_load_that_lost_its_networkidle_event_is_unsettled_and_ours_is_judged_against_the_declared():
+    stock = [lost_cell(), cell(round_no=2)]
+    fails, broken, unsettled = profile_p2.verdict([cell(), cell(round_no=2)], stock, DECLARED, MAY_LOSE, 0.5)
+    assert broken == [] and fails == []
+    assert unsettled == [((1, PATTERN, False, None), "the stock client lost its networkidle event: 0 open requests, 119.0 s of silence "
+                          "(the client waits 0.5 s); not a difference of ours")]
+    fails, broken, _unsettled = profile_p2.verdict([cell(idle=False), cell(round_no=2)], stock, DECLARED, MAY_LOSE, 0.5)
+    assert [key for key, _err in fails] == [(1, PATTERN, False, None)] and broken == []
+    fails, _broken, _unsettled = profile_p2.verdict([cell(idle=False, hung=HANG + "\nmore"), cell(round_no=2)], stock, DECLARED, MAY_LOSE, 0.5)
+    assert [key for key, _err in fails] == [(1, PATTERN, False, None)], "ours hung is always a fail"
+
+
+@pytest.mark.parametrize("stock, declared, quiet_s", [
+    ([lost_cell(lost_facts(committed=False)), cell(round_no=2)], DECLARED, 0.5),
+    ([lost_cell(lost_facts(timed_out=False)), cell(round_no=2)], DECLARED, 0.5),
+    ([lost_cell(lost_facts(open=[CAB6])), cell(round_no=2)], DECLARED, 0.5),
+    ([lost_cell(lost_facts(unheard=[[CAB6, 1, 0]])), cell(round_no=2)], DECLARED, 0.5),
+    ([lost_cell(lost_facts(silence_s=0.4)), cell(round_no=2)], DECLARED, 0.5),
+    ([lost_cell(lost_facts(silence_s=None)), cell(round_no=2)], DECLARED, 0.5),
+    ([lost_cell({}), cell(round_no=2)], DECLARED, 0.5),
+    ([lost_cell()], DECLARED, 0.5),
+    ([lost_cell(), cell(idle=False, round_no=2)], DECLARED, 0.5),
+    ([lost_cell(), cell(round_no=2, pattern="quiet")], DECLARED, 0.5),
+    ([lost_cell(), cell(round_no=2)], {"quiet": "idle"}, 0.5),
+    ([lost_cell(), cell(round_no=2)], DECLARED, None),
+], ids=["not committed", "not the guard", "open request", "end not heard", "short silence", "nothing heard", "no facts", "no other load",
+        "other load not idle", "other load of another page", "page not declared idle", "wait not known"])
+def test_a_hung_stock_load_that_lacks_a_condition_stays_a_broken_control(stock, declared, quiet_s):
+    fails, broken, unsettled = profile_p2.verdict([cell()], stock, declared, MAY_LOSE, quiet_s)
+    assert (1, PATTERN, False, None) in [key for key, _err in broken] and unsettled == [], (broken, unsettled)
+
+
+def test_the_run_reads_the_wait_of_the_client_and_prints_the_lost_event(monkeypatch, capsys):
+    stock = [lost_cell(), cell(round_no=2)]
+    stop = lambda: None  # noqa: E731
+    stop.state = None
+    monkeypatch.setattr(run_fakeweb.sites, "start", lambda *a: (A, O, stop))
+    monkeypatch.setattr(profile_p2, "run_on_stock", lambda *a, **kw: stock)
+    monkeypatch.setattr(profile_p2, "run_on_candidate", lambda *a, **kw: [cell(), cell(round_no=2)])
+    monkeypatch.setattr(run_fakeweb.profile_p4, "read_stock_idle_quiet_s", lambda *a: 0.5)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", SimpleNamespace(sync_playwright=None))
+    code = run_fakeweb.main(["--binary", "x", "--patterns", PATTERN])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "STOCK UNSETTLED  %s round 1: the stock client lost its networkidle event: " % PATTERN in out
+
+
+def test_the_cell_behind_a_double_excuses_the_lost_event_and_prints_it(monkeypatch, capsys):
+    import test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e as behind
+    monkeypatch.setattr(behind.profile_p4, "read_stock_idle_quiet_s", lambda *a: 0.5)
+    assert behind._p2_problems([cell(), cell(round_no=2)], [lost_cell(), cell(round_no=2)], MAY_LOSE) == []
+    assert "STOCK UNSETTLED  %s round 1: the stock client lost its networkidle event: " % PATTERN in capsys.readouterr().out
+
+
+def test_a_hung_load_keeps_what_it_saw_as_data(state, monkeypatch):
+    ticks = itertools.count()
+    monkeypatch.setattr(profile_p2, "time", SimpleNamespace(perf_counter=lambda: float(next(ticks)), monotonic=lambda: 0.0, time=lambda: 0.0))
+    page = Page(scenarios=[lambda p: load(state, p, lost=None)])
+    the = the_load(cells_of(page))
+    assert the.get("hung_facts") == {"committed": True, "timed_out": True, "open": [], "unheard": [], "silence_s": 1.0}, the
+    page = Page(goto_error=Exception("Page.goto: net::ERR_ABORTED"))
+    assert the_load(cells_of(page)).get("hung_facts") == {"committed": False, "timed_out": False, "open": [], "unheard": [], "silence_s": None}
+
+
 def test_a_candidate_cell_that_hung_is_a_fail_whether_stock_idled_hung_or_was_unsettled():
     ours = cell(idle=False, hung=HANG + "\nmore")
     for stock in (cell(), cell(idle=False, hung=HANG + "\nmore"), cell(idle=False, in_flight=LOST)):
