@@ -18,6 +18,7 @@ Needs the IPv6 loopback: without it the tests FAIL and say so (a machine without
 """
 from __future__ import annotations
 
+import collections
 import errno
 import json
 import os
@@ -110,6 +111,9 @@ class FamilyTargets:
         self._sockets: Dict[socket.socket, Tuple[str, int]] = {}
         self._threads: List[threading.Thread] = []
         self._ends: List[SiteEnd] = []
+        #: (peer, listening address) of every TCP connection a site accepted, appended once the thread that answers it has begun.
+        self._accepted: List[Tuple[Any, Any]] = []
+        self._acceptance = threading.Condition(self._lock)
 
     def start(self) -> None:
         try:
@@ -147,6 +151,9 @@ class FamilyTargets:
                     conn, peer = sock.accept()
                     # The site of the connection is the family and the port it listens on; the test is the one pytest says is running when the connection arrives.
                     self._spawn(self._answer, conn, family, "tcp%d:%d" % (family, sock.getsockname()[1]), tuple(peer[:2]), os.environ.get("PYTEST_CURRENT_TEST", "(no test running)"))
+                    with self._acceptance:
+                        self._accepted.append((tuple(peer[:2]), tuple(sock.getsockname()[:2])))
+                        self._acceptance.notify_all()
                     continue
                 try:
                     data, source = sock.recvfrom(65535)
@@ -180,6 +187,22 @@ class FamilyTargets:
         finally:
             with self._lock:
                 self._ends.append(SiteEnd(threading.current_thread(), site, peer, test, how))
+
+    def accepted_count(self) -> int:
+        with self._lock:
+            return len(self._accepted)
+
+    def wait_accepted(self, links: List[Tuple[Any, Any]], since: int, timeout: float) -> List[Tuple[Any, Any]]:
+        """Waits for the sites to have accepted, after the first ``since`` ones, every connection of ``links`` (own end, remote end) that went to a TCP site; returns those still not accepted."""
+        here = {tuple(sock.getsockname()[:2]) for sock, what in self._sockets.items() if what[0] == "tcp"}
+        wanted = collections.Counter(link for link in links if link[1] in here)
+
+        def missing() -> Any:
+            return wanted - collections.Counter(self._accepted[since:])
+
+        with self._acceptance:
+            self._acceptance.wait_for(lambda: not missing(), timeout)
+            return sorted(missing().elements())
 
     def ends(self) -> List[SiteEnd]:
         """How every connection of this site that has ended did end."""
@@ -264,12 +287,17 @@ def env(sites, request):
     """A factory of started proxies on the fake resolver; each is stopped after the test and must leave no thread (of its own or of the test) alive; the threads of the sites are left to ``sites``,
     except that a connection a site accepted during the test must have ended by then, and not by timeout: a peer that opens a connection to a site and never closes or uses it is the leak."""
     before = set(threading.enumerate())
+    accepted = sites.accepted_count()
     made = Env(resolve)
     yield made
     survivors: List[str] = []
     for proxy in made.proxies:
         survivors += proxy.stop()
     assert not survivors, "proxies left threads alive after stop: %s" % survivors
+    # A proxy's connect returns when the system has completed the connection, which can be before the site's loop has accepted it: until then the site has no thread and no record of it, and the
+    # checks below would not see it. Wait for the acceptance of each one (the event), with the cap of the wait for the threads.
+    unaccepted = sites.wait_accepted([link for proxy in made.proxies for link in proxy.upstream_links()], accepted, 2 * DEAD_MAN)
+    assert not unaccepted, "connections a proxy opened to a site during %s that the site has not accepted %.0f s after the proxies stopped (from, to): %s" % (request.node.name, 2 * DEAD_MAN, unaccepted)
     # The threads of ``sites`` (a fixture of the module, joined by its own teardown, which comes after this one) are not the test's or the proxies': they are judged below. They are read AFTER
     # the enumeration: a thread is registered before it starts, so every one the enumeration saw is in the list.
     alive = [t for t in threading.enumerate() if t not in before and t.is_alive()]
