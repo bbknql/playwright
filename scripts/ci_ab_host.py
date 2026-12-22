@@ -28,7 +28,7 @@ Three things are compared, over the whole trace:
     of how many each engine has it (measured and long) and the processes that touched the path or spawned the kind, and mark `watch` the ones in at least half of the launches of one engine and
     in none of the other's. `ours` leaves the comparison as a class (OURS
     below: reading its own package is not touching the host). The index files (`*.pri`) of a package installed in WindowsApps are judged by the package family (MRT below), the exact files
-    MRT chose and its merge module are listed;
+    MRT chose and its merge module are listed, and so is what only Firefox's check of its loaded modules opened next to them (MODULE_CHECK below);
   * the network, per kind (Linux): every NETLINK socket the tree opens, by protocol (NETLINK_ROUTE, NETLINK_KOBJECT_UEVENT, ...), with the requests
     it sends on it (RTM_GETLINK, RTM_GETADDR, ...) and the multicast groups it binds to, and every connect or send towards a PUBLIC address, with
     the transport, the family, the address and the port. The SET per kind must be identical, no exception, like the host paths. A destination that
@@ -56,6 +56,8 @@ ACCEPTED LOSSES (the rule of the host paths trades them for a verdict that does 
   * a path that one engine has in every measured launch and the other in only some of them is not red: always against sometimes is listed, never judged;
   * a reading tied to one seed is not judged: no path is compared seed by seed;
   * which index files (`*.pri`) of a package installed in WindowsApps the resource manager opens, and whether it loads `mrmdeploy.dll`, are listed, never red (the image's per-user cache decides them, outside the tree); a package that one engine reads in every measured launch and the other in none is red on its family leaf;
+  * the files and the folders that only Firefox's check of its loaded modules opens (the `.mui` and the catalogs of the modules, the folders above them: MODULE_CHECK below) are listed, never
+    red (how many modules a launch checks is the order of two idle runnables); the modules, and every path another thread opened too, are judged;
   * what happens only in the long launch (idle) is only listed: judging it would take two idle launches per engine;
   * the cause of the variable start of the pingsender is not known: whether a launch has it, how many, and what it spawns are listed, never red (a candidate whose pingsender starts in every launch where the 68's never does is not seen by the kinds; its paths and destinations are); no type of the pings is held, no preference for it;
   * how many processes of a kind a launch has is not compared (a candidate that spawns two gpu processes where the 68 spawns one is not seen): only that a kind is there in every launch of one
@@ -238,6 +240,29 @@ def mrt_package_leaf(path: str) -> str | None:
 def mrt_chosen(path: str) -> bool:
     """True for a path MRT chose to open: a `.pri` file of a WindowsApps package (judged by its family leaf) or the merge module `mrmdeploy.dll`. These exact paths are listed, never red."""
     return mrt_package_leaf(path) is not None or path.endswith("\\windows\\system32\\" + MRT_MERGE_MODULE)
+
+
+#: Firefox's check of the modules loaded in its processes (toolkit/xre/dllservices/UntrustedModulesProcessor.cpp): one thread of the parent ("Untrusted Modules") reads the version and
+#: the signature of each module, and so opens, next to the module, its `.mui`, the folders above it and the catalogs of `catroot`. HOW MANY modules a launch checks is not the engine's:
+#: a pass takes at most 50 loads (`UntrustedModulesData::kMaxEvents`) and only a module loaded after it schedules the next one (`Enqueue`; `ExtractLoadingEventsToProcess` schedules
+#: nothing), so the loads after the fiftieth are checked, or not, by the order of two runnables of the idle queue. Evidence: the traces of the A/A of five green rounds (50945772715,
+#: 50946332051, 50950391273, 50951827217, 50953474371) and of the red one (50956850522, job 157309685856): one engine, 48 launches, the files next to the later modules
+#: (`taskschd.dll.mui`, `sapi.dll.mui`, three catalogs, ...) in 23 of them; in the red round in the four launches of one run and in none of the other. The modules themselves did not vary.
+#: The thread is known by what it does, never by a name: it is the one that opens the catalogs.
+MODULE_CHECK = {
+    "judged": "the modules (every .dll, .exe, .drv, .ocx or .cpl, whoever opened it) and every path that another thread of the tree opened too",
+    "listed": "the files and the folders that only the thread that reads the signatures of the loaded modules opened: their .mui, their catalogs, the folders above them",
+    "why": "how many of its loaded modules Firefox checks in a launch is the order of two idle runnables, 50 loads a pass and a pass more only when a module is loaded after the last one",
+}
+CATALOGS = "\\windows\\system32\\catroot\\"
+MODULE_FILE = re.compile(r"\.(?:dll|exe|drv|ocx|cpl)$")
+
+
+def module_check_only(fps: list) -> set:
+    """The paths of the footprints `fps` that, in every launch that has them, only the check of the loaded modules opened (`module_check` of the launch, MODULE_CHECK)."""
+    launches = [launch for fp in fps for _name, _measured, launch in launches_of(fp)]
+    checked = [set(launch.get("module_check") or ()) for launch in launches]
+    return set().union(*checked) - {path for launch, mine in zip(launches, checked) for path in launch.get("files", []) if path not in mine}
 
 
 #: The content processes of type `tab`: `-contentproc ... tab` on Windows and, where they fork from the forkserver and name themselves
@@ -680,7 +705,8 @@ def file_rule(a: dict, b: dict, a_a: bool, also_68=()) -> tuple:
     fa, fb = [a, *also_68], [b]
     ta, tb = path_table(fa), path_table(fb)
     ka, kb = kind_table(fa), kind_table(fb)
-    red_files, paths = presence_rule(ta, tb, "path", "touched_by", listed_only=mrt_chosen)
+    checked = module_check_only([*fa, *fb])
+    red_files, paths = presence_rule(ta, tb, "path", "touched_by", listed_only=lambda path: mrt_chosen(path) or path in checked)
     red_kinds, kinds = presence_rule(ka, kb, "kind", "spawned_by", listed_only=listed_not_judged_kind)
     return ({"files": red_files, "kinds": red_kinds},
             {"format": NOT_JUDGED_FORMAT, "mode": "a-a" if a_a else "a-b", "reason": NOT_JUDGED_REASON, "launches": {"A": ta["launches"], "B": tb["launches"]},
@@ -1387,13 +1413,15 @@ class Lives:
     """The lives of the processes of one ETW stream, built while `etw_files` reads it in order. A life is one process: Kernel-Process event 1 (start) opens a new life of its pid,
     event 2 (stop) closes it; Windows hands a pid that ended to the next process, so a pid has many lives in a stream. `items` are the lives (`{"pid", "ppid", "image", "base", "start",
     "stop", "code", "exit"}`, positions in the file and never times), `opens` the opens of the pids in `watch`, each `(pid, index of its life or None, file name, position, disposition or
-    None)`: None is "no life seen" (no start of that pid came before the open, or its life was already closed)."""
+    None)`: None is "no life seen" (no start of that pid came before the open, or its life was already closed). `threads` are the threads of each open, `{(index of the life, pid, file
+    name): {thread id}}`."""
 
     def __init__(self, watch=()) -> None:
         self.watch = set(watch)
         self.items: list = []
         self.current: dict = {}
         self.opens: list = []
+        self.threads: dict = {}
 
     def start(self, pid: int, ppid: int, image: str, position: int) -> None:
         self.current[pid] = len(self.items)
@@ -1404,8 +1432,18 @@ class Lives:
         if index is not None:
             self.items[index].update(stop=position, code=code, exit=exit_record)
 
-    def opened(self, pid: int, name: str, position: int, disposition) -> None:
+    def opened(self, pid: int, name: str, position: int, disposition, thread=None) -> None:
         self.opens.append((pid, self.current.get(pid), name, position, disposition))
+        self.threads.setdefault((self.current.get(pid), pid, name), set()).add(thread)
+
+
+def module_check_opens(threads: dict, matched) -> set:
+    """`{(pid, name)}` of the opens that only the thread that checks the loaded modules made (MODULE_CHECK), over the `threads` of a `Lives` and the lives `matched` to the tree: a thread that
+    opened a catalog of `catroot` checks signatures; what every open of comes from such a thread is the check's, a module's own file apart."""
+    mine = {key: ids for key, ids in threads.items() if key[0] in matched}
+    checkers = {(index, thread) for (index, _pid, name), ids in mine.items() if CATALOGS in name.lower() for thread in ids if thread is not None}
+    others = {(pid, name) for (index, pid, name), ids in mine.items() if MODULE_FILE.search(name.lower()) or any((index, thread) not in checkers for thread in ids)}
+    return {(pid, name) for _index, pid, name in mine} - others
 
 
 def tree_lives(lives: Lives, tree) -> tuple:
@@ -1446,7 +1484,7 @@ def attribute_opens(lives: Lives, tree, tools=()) -> dict:
     """What `lives` says of the opens of the processes of `tree` (`tree_lives`): `{"files": {(pid, name)}, "order": {(pid, name): position}, "dispositions": {(pid, name): {n}},
     "missing": [pid of a life of the tree with no open], "dropped": [{"pid", "life", "file"}], "lives": [one row per life of a pid of the tree], "problems": [...]}`. Only an open inside
     a life of the tree is the tree's; an open of a pid of the tree outside it (another life of the pid, or none seen) is dropped and listed, never judged. `foreign_exits` are the
-    stop records (`etw_files`' `exits`) of the lives of those pids that are not the tree's."""
+    stop records (`etw_files`' `exits`) of the lives of those pids that are not the tree's. `module_check` is `module_check_opens`."""
     matched, problems = tree_lives(lives, tree)
     problems = problems + oracle_tool_problems(lives, matched, tools)
     pids = {e["pid"] for e in tree}
@@ -1478,7 +1516,7 @@ def attribute_opens(lives: Lives, tree, tools=()) -> dict:
     missing = sorted({lives.items[i]["pid"] for i in matched if i not in counted})
     foreign = [life["exit"] for index, life in enumerate(lives.items) if life["pid"] in pids and index not in matched and life["exit"] is not None]
     return {"files": files, "order": order, "dispositions": dispositions, "missing": missing, "dropped": list(dropped.values()), "lives": rows, "problems": problems,
-            "foreign_exits": foreign}
+            "foreign_exits": foreign, "module_check": module_check_opens(lives.threads, matched)}
 
 
 EVENT_NS = "http://schemas.microsoft.com/win/2004/08/events/event"
@@ -1497,12 +1535,12 @@ def etw_files(path, pids=None, exits=None, order=None, dispositions=None, lives=
         if el.tag.rsplit("}", 1)[-1] != "Event":
             continue
         events += 1
-        pid, name, data, when, event_id = None, None, {}, "", ""
+        pid, thread, name, data, when, event_id = None, None, None, {}, "", ""
         for child in el.iter():
             tag = child.tag.rsplit("}", 1)[-1]
             if tag == "Execution":
                 raw = child.get("ProcessID") or child.get("ProcessId")
-                pid = _number(raw) if raw else None
+                pid, thread = _number(raw) if raw else None, child.get("ThreadID")
             elif tag == "Data":
                 data[child.get("Name")] = child.text or ""
                 if child.get("Name") == "FileName":
@@ -1524,7 +1562,7 @@ def etw_files(path, pids=None, exits=None, order=None, dispositions=None, lives=
             elif is_stop:
                 lives.stop(stop["pid"], stop["code"], events, stop)
             elif name and pid is not None and pid in lives.watch:
-                lives.opened(pid, name, events, _number(data["CreateOptions"]) >> 24 if data.get("CreateOptions") else None)
+                lives.opened(pid, name, events, _number(data["CreateOptions"]) >> 24 if data.get("CreateOptions") else None, thread)
         if evidence is not None and (is_start or is_stop or (lives is not None and pid in lives.watch)):
             evidence.write(ET.tostring(el, encoding="unicode"))
         if name and pid is not None and (pids is None or pid in pids):
@@ -1753,7 +1791,7 @@ class WindowsTrace:
         return {"tree": tree, "audit": audit, "files": got["files"], "outside": {k: len(v) for k, v in sorted(outside.items())},
                 "exited": exited, "events": events, "problems": problems, "exits": [e for e in exits if e["pid"] in tree_pids and id(e) not in foreign],
                 "exits_available": self.exits_ok, "order": got["order"], "dispositions": {k: sorted(v) for k, v in got["dispositions"].items()},
-                "lives": {"lives": got["lives"], "dropped": got["dropped"]}, "etw_evidence": self.etw_evidence}
+                "lives": {"lives": got["lives"], "dropped": got["dropped"]}, "etw_evidence": self.etw_evidence, "module_check": got["module_check"]}
 
     def cleanup(self, sleep=time.sleep, now=time.monotonic, gone_limit=SESSION_GONE_LIMIT) -> None:
         """Put the machine back: the session closed and gone from the list, the audit as it was."""
@@ -2206,7 +2244,7 @@ def judge(a: dict, b: dict, expected: list | None = None, a_a: bool = False, pla
                 "files": sorted({f["path"] for f in warm["A"]["files"]} & {f["path"] for f in warm["B"]["files"]}),
                 "net": sorted(set(warm["A"].get("net", [])) & set(warm["B"].get("net", [])))}
     return {"format": FORMAT, "mode": "a-a" if a_a else "a-b", "verdict": "red" if problems else "green", "problems": problems,
-            "differences": differences, "declared": declared, "ours": OURS, "mrt": MRT, "tab": {"reason": TAB_REASON, "counts": tab},
+            "differences": differences, "declared": declared, "ours": OURS, "mrt": MRT, "module_check": MODULE_CHECK, "tab": {"reason": TAB_REASON, "counts": tab},
             "outside_tree": outside, "warmup": dict(warm, both=both), "idle": {side: _idle_summary(fp.get("idle")) for side, fp in (("A", a), ("B", b))}, "not_judged": not_judged,
             "shortcuts": {side: _shortcuts_summary(((fp.get("idle") or {}).get("idle") or {}).get("shortcut_changes")) for side, fp in (("A", a), ("B", b))},
             "stale": [e.get("id") for e in stale], "leaves": counts, "net": net, "user_root": user_root}
@@ -2268,6 +2306,7 @@ def print_report(report: dict, a_name: str, b_name: str) -> None:
         print("DECLARED seed %s %s (%s)" % (d["seed"], d["leaf"], d["id"]))
     print("OURS (not compared): " + "; ".join("%s: %s" % kv for kv in sorted(report.get("ours", OURS).items())))
     print("MRT (Windows' resource manager): " + "; ".join("%s: %s" % kv for kv in sorted(report.get("mrt", MRT).items())))
+    print("MODULE CHECK (Firefox's check of its loaded modules, Windows): " + "; ".join("%s: %s" % kv for kv in sorted(report.get("module_check", MODULE_CHECK).items())))
     net = report.get("net") or {}
     if net and not net.get("covered"):
         print("NET NOT COVERED: " + net["reason"])
@@ -2833,7 +2872,11 @@ def _seed_result(binary: str, seed: int, seed_work: Path, steps: list, log: Path
            "pingsenders": ping_records(procs, labels, parents, windows), "inventory": inventory, "creates": creates,
            "touched_by": by_kind(pairs, label_of, ctx), "spawned_by": spawners(labels, parents), "outside_tree": outside,
            "net": net, "net_not_compared": net_skipped, "lifecycle": lifecycle, "proc_fd_opens": fd_opens, "close": close}
-    if not windows:
+    if windows:
+        checked = got.get("module_check") or set()
+        others = classify_paths({path for pid, path in pairs if (pid, path) not in checked}, ctx)[0]
+        out["module_check"] = sorted(set(classify_paths({path for _pid, path in checked}, ctx)[0]) - set(others))
+    else:
         named: dict = {}
         for path, names in calls.items():
             got = classify(path, ctx)

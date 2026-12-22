@@ -729,9 +729,9 @@ def test_a_windows_kind_that_is_gone_from_the_candidate_is_red_by_its_command_li
     assert report["verdict"] == "red" and {d["leaf"] for d in report["differences"]} == {"proc.utility/sandboxingKind=1/notForBrowser"}
 
 
-def etw_open(pid, name):
-    return ('<Event %s><System><Provider Name="Microsoft-Windows-Kernel-File"/><EventID>12</EventID><Execution ProcessID="%d" ThreadID="7"/></System>'
-            '<EventData><Data Name="Irp">0x1</Data><Data Name="FileName">%s</Data></EventData></Event>' % (NS, pid, name))
+def etw_open(pid, name, thread="7"):
+    return ('<Event %s><System><Provider Name="Microsoft-Windows-Kernel-File"/><EventID>12</EventID><Execution ProcessID="%d" ThreadID="%s"/></System>'
+            '<EventData><Data Name="Irp">0x1</Data><Data Name="FileName">%s</Data></EventData></Event>' % (NS, pid, thread, name))
 
 
 def etw(*events):
@@ -3774,6 +3774,62 @@ def test_the_audit_of_a_launch_is_saved_as_launch_dash_seed_json_and_a_write_tha
     blocked.write_text("x", encoding="utf-8")
     host.save_audit(blocked / "audit", "measured", 5, got["audit"])
     assert "the audit of the tree could not be saved (seed 5, launch measured)" in capsys.readouterr().out
+
+
+# -
+# The check of the loaded modules (run 50956850522, job 157309685856): the thread that opens the catalogs of `catroot` reads the signatures of the modules, and what only it
+# opened next to them is its own.
+
+CHECK_CATALOG = "C:\\Windows\\System32\\CatRoot\\{F750E6C3-38EE-11D1-85E5-00C04FC295EE}\\package-31bf3856ad364e35.cat"
+CHECK_ALONE = "C:\\Windows\\System32\\it-IT\\taskschd.dll.mui"
+CHECK_SHARED = "C:\\Windows\\System32\\Speech\\Common\\en-US\\sapi.dll.mui"
+CHECK_MODULE = "C:\\Windows\\System32\\taskschd.dll"
+
+
+def a_run_with_a_check_of_the_modules(tmp_path, monkeypatch, catalog=True):
+    """Thread 7 of the root opens XUL and, last, one of the files that thread 9, which reads the signatures, opened too."""
+    opens = ([etw_open(100, XUL)] + ([etw_open(100, CHECK_CATALOG, "9")] if catalog else []) + [etw_open(100, CHECK_ALONE, "9"), etw_open(100, CHECK_SHARED, "9"),
+             etw_open(100, CHECK_MODULE, "9"), etw_open(100, CHECK_SHARED)])
+    _trace, got = a_finished_run(tmp_path, monkeypatch, [LIFE_ROOT], [etw_start(100, 1, FIREFOX)] + opens)
+    return got
+
+
+def test_what_only_the_thread_that_opens_the_catalogs_opened_is_the_check_of_the_modules(tmp_path, monkeypatch):
+    """Run 50956850522 (job 157309685856): a module's own file and a path another thread opened too are not the check's."""
+    got = a_run_with_a_check_of_the_modules(tmp_path, monkeypatch)
+    assert got.get("module_check") == {(100, CHECK_CATALOG), (100, CHECK_ALONE)}
+    assert {name for _pid, name in got["files"]} == {XUL, CHECK_CATALOG, CHECK_ALONE, CHECK_SHARED, CHECK_MODULE}, "every open stays in the files"
+
+
+def test_a_tree_where_no_thread_opens_a_catalog_has_no_check_of_the_modules(tmp_path, monkeypatch):
+    """Run 50956850522 (job 157309685856): the thread is known by the catalogs it opens; with none, nothing is left out of the verdict."""
+    got = a_run_with_a_check_of_the_modules(tmp_path, monkeypatch, catalog=False)
+    assert got.get("module_check") == set()
+
+
+def test_the_threads_of_a_stranger_with_the_pid_of_the_tree_are_not_the_check_of_the_tree(tmp_path, monkeypatch):
+    """Run 50956850522 (job 157309685856): a process that had pid 100 before the root and opened a catalog on thread 7 makes no checker of the thread 7 of the root."""
+    session = ([etw_start(100, ORACLE_PID, LOGMAN), etw_open(100, CHECK_CATALOG), etw_stop(100, 0, "2026-11-26T10:00:01.0Z", "logman.exe"),
+                etw_start(100, 1, FIREFOX), etw_open(100, XUL), etw_open(100, CHECK_ALONE)])
+    _trace, got = a_finished_run(tmp_path, monkeypatch, [LIFE_ROOT], session)
+    assert {name for _pid, name in got["files"]} == {XUL, CHECK_ALONE}, "only the life of the tree is in the files"
+    assert got.get("module_check") == set()
+
+
+def test_the_footprint_of_a_windows_launch_keeps_the_check_of_the_modules_in_canonical_paths(tmp_path, monkeypatch):
+    """Run 50956850522 (job 157309685856): `module_check` of the footprint spells its paths as `files` does, and a path another thread opened under another spelling is not in it."""
+    session = [etw_start(100, 1, FIREFOX), etw_open(100, XUL), etw_open(100, CHECK_CATALOG, "9"), etw_open(100, CHECK_ALONE, "9"),
+               etw_open(100, device_path(CHECK_SHARED), "9"), etw_open(100, CHECK_SHARED.lower())]
+    _trace, got = a_finished_run(tmp_path, monkeypatch, [LIFE_ROOT], session)
+
+    class Done:
+        def finish(self, roots):
+            return got
+
+    monkeypatch.setattr(host, "_context", lambda binary, windows, work: host.Context("win32", app=["D:\\lab\\ff"], temp=["D:\\lab\\tmp"], devices=DEVICES))
+    fp = host._seed_result(FIREFOX, 4, tmp_path, [], tmp_path / "none.log", Done(), 100, True)
+    assert fp.get("module_check") == sorted((CHECK_CATALOG.lower(), CHECK_ALONE.lower()))
+    assert set(fp["module_check"]) <= set(fp["files"]) and CHECK_SHARED.lower() in fp["files"]
 
 
 def test_the_audit_goes_to_the_save_and_never_into_the_footprint_the_judge_reads(tmp_path, monkeypatch):
