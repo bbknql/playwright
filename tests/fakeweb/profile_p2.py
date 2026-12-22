@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlsplit
 
 from fakeweb import sites
-from fakeweb.profile_p4 import HANG_GUARD_MS, first_line
+from fakeweb.profile_p4 import HANG_GUARD_MS, first_line, timed_out
 
 BLOCKED = ("image", "media")
 PAGES = pathlib.Path(__file__).with_name("pages.json")
@@ -177,6 +177,16 @@ def hung_message(url, heard, may_lose_url, state, mark, norm, guard_ms, exc):
     return "\n".join(lines)
 
 
+def hung_facts(heard, may_lose_url, state, mark, committed, last_m, exc):
+    """What a hung load saw, as data, for `verdict` (never compared)."""
+    try:
+        _yes, detail = unsettled_now(heard, may_lose_url, state, mark)
+    except Exception as problem:
+        detail = {"open": ["not readable: %s" % first_line(problem)], "unheard": []}
+    return {"committed": committed, "timed_out": timed_out(exc), "open": detail["open"], "unheard": [list(u) for u in detail["unheard"]],
+            "silence_s": None if last_m is None else round(time.perf_counter() - last_m, 3)}
+
+
 def navigate(page, url, *, hang_guard_ms=HANG_GUARD_MS, may_lose_url=None, state=None, client_log=None, lifecycle_probe=None):
     """Loads `url` and says how the load ended, by what the client hears and the site saw, never by a time: `idle` when the client reports `networkidle`; `unsettled` (idle False, `unsettled`
     True) when `unsettled_now` (only a request pages.json `stock_firefox_may_lose` names is open, the site saw the browser close it, the client heard every other end the site closed);
@@ -193,6 +203,7 @@ def navigate(page, url, *, hang_guard_ms=HANG_GUARD_MS, may_lose_url=None, state
     heard = Heard()
     norm = (lambda u: u.replace(state.origins[0], "A").replace(state.origins[1], "O")) if state is not None else (lambda u: u)
     mark = _records_so_far(state)
+    committed, last_m = False, [None]        # for `hung_facts`: when the client last heard a request start or end
 
     def note(event, request=None, **more):
         if client_log is None:
@@ -204,6 +215,7 @@ def navigate(page, url, *, hang_guard_ms=HANG_GUARD_MS, may_lose_url=None, state
         client_log.append(entry)
 
     def started(request):
+        last_m[0] = time.perf_counter()
         note("request", request)
         try:
             frame = request.frame.url[:100]
@@ -214,11 +226,13 @@ def navigate(page, url, *, hang_guard_ms=HANG_GUARD_MS, may_lose_url=None, state
         heard.start(request)
 
     def finished(request):
+        last_m[0] = time.perf_counter()
         open_requests.pop(request, None)
         note("ended", request)
         heard.end(request, "requestfinished")
 
     def failed(request):
+        last_m[0] = time.perf_counter()
         open_requests.pop(request, None)
         note("ended", request)
         heard.end(request, "requestfailed")
@@ -236,6 +250,7 @@ def navigate(page, url, *, hang_guard_ms=HANG_GUARD_MS, may_lose_url=None, state
     try:
         try:
             page.goto(url, wait_until="commit", timeout=hang_guard_ms)
+            committed = True
             outcome = page._sync(_race(page._impl_obj, heard, may_lose_url, state, mark, hang_guard_ms))
         except Exception as exc:        # recorded, the run goes on: the verdict compares outcomes
             failure = exc
@@ -256,6 +271,7 @@ def navigate(page, url, *, hang_guard_ms=HANG_GUARD_MS, may_lose_url=None, state
                 rec["err"] = ("unsettled: the only request open is %s, which the site closed and whose connection the browser closed (pages.json stock_firefox_may_lose)"
                               % (", ".join(norm(u) for u in sorted(heard.open.values())) or "none"))[:200]
             else:
+                rec["hung_facts"] = hung_facts(heard, may_lose_url, state, mark, committed, last_m[0], failure)
                 rec["hung"] = hung_message(url, heard, may_lose_url, state, mark, norm, hang_guard_ms, failure)
                 rec["err"] = rec["hung"].splitlines()[0][:200]
     finally:
@@ -495,16 +511,33 @@ def _unsettled(cell, may_lose):
     return all(re.search(entry["url"], str(r.get("url", ""))) for r in in_flight)
 
 
-def verdict(candidate, stock, declared, may_lose=None):
+def _lost_networkidle(s, stock, declared, quiet_s):
+    """The line for a stock cell that hung only because the client lost its `networkidle` event (profile_p4, "The one exception"), else None:
+    the page is declared idle, the load committed and waited until the hang guard with nothing open and nothing closed unheard, the client heard
+    nothing for `quiet_s` before it, and another stock load of the same page (`pattern`, `canary`) idled."""
+    f = s.get("hung_facts")
+    if not quiet_s or declared.get(s["pattern"]) != "idle" or not isinstance(f, dict):
+        return None
+    silence = f.get("silence_s")
+    if f.get("committed") is not True or f.get("timed_out") is not True or f.get("open") != [] or f.get("unheard") != [] or silence is None or silence < quiet_s:
+        return None
+    if not any(o is not s and o["idle"] and (o["pattern"], o["canary"]) == (s["pattern"], s["canary"]) for o in stock):
+        return None
+    return ("the stock client lost its networkidle event: 0 open requests, %.1f s of silence (the client waits %g s); not a difference of ours"
+            % (silence, quiet_s))
+
+
+def verdict(candidate, stock, declared, may_lose=None, quiet_s=None):
     """Returns (fails, broken, unsettled).
 
     fails: the cells where the candidate does not idle and stock does, the cells where stock is unsettled (below) and the candidate does not idle
     on a page that stock_firefox declares idle (it is judged against the declared outcome there), and every cell where the candidate hung.
     broken: the cells where stock is not what pages.json declares (idle) and is not unsettled, and every cell where stock hung.
     unsettled: the stock cells that did not idle only because stock lost the end of a request the page itself aborted (`may_lose`: pattern -> {"url": regex, ...}):
-    every request in flight at the expiry is one the entry names. Not a broken control.
-    A cell that hung (`hung`, the message of what the client heard and the site saw) is its own row: a stock cell that hung is a broken control, never unsettled and never
-    excused; a candidate cell that hung is a fail, whatever stock did."""
+    every request in flight at the expiry is one the entry names; and the stock cells that hung because the client lost its networkidle event
+    (`_lost_networkidle`; `quiet_s`, how long the client waits, from `profile_p4.read_stock_idle_quiet_s`, None: off). Not a broken control.
+    A cell that hung (`hung`, the message of what the client heard and the site saw) is its own row: a stock cell that hung is a broken control unless it is such a lost
+    event; a candidate cell that hung is a fail, whatever stock did."""
     may_lose = may_lose or {}
     key = lambda c: (c["round"], c["pattern"], c["canary"], c["after"])      # noqa: E731
     stock_by = {key(c): c for c in stock}
@@ -512,7 +545,12 @@ def verdict(candidate, stock, declared, may_lose=None):
     unsettled_keys = set()
     for s in stock:
         if s.get("hung"):
-            broken.append((key(s), s["err"]))
+            lost = _lost_networkidle(s, stock, declared, quiet_s)
+            if lost:
+                unsettled.append((key(s), lost))
+                unsettled_keys.add(key(s))
+            else:
+                broken.append((key(s), s["err"]))
         elif declared.get(s["pattern"]) == "idle" and not s["idle"]:
             if _unsettled(s, may_lose):
                 unsettled.append((key(s), s["err"]))

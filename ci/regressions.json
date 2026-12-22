@@ -4709,5 +4709,280 @@
   "fix": "oss-invisible/playwright@b4eab092bee10a774a4d9561c7f758d318c0b30b",
   "pr": "oss-invisible/playwright#738",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host_aa_stable.py::test_the_a_a_of_run_50956850522_differs_only_in_what_the_check_of_the_loaded_modules_opened_and_is_green",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host_aa_stable.py::test_a_file_next_to_a_module_that_another_thread_of_one_engine_opened_too_is_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host_aa_stable.py::test_one_launch_where_another_thread_opened_the_file_is_enough_to_judge_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host_aa_stable.py::test_a_module_only_one_engine_loads_is_red_whoever_reads_its_signature",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_what_only_the_thread_that_opens_the_catalogs_opened_is_the_check_of_the_modules",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_a_tree_where_no_thread_opens_a_catalog_has_no_check_of_the_modules",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_the_threads_of_a_stranger_with_the_pid_of_the_tree_are_not_the_check_of_the_tree",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_the_footprint_of_a_windows_launch_keeps_the_check_of_the_modules_in_canonical_paths",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_services.py::test_a_connection_the_client_closes_before_the_site_has_ended_the_handshake_is_a_record_with_its_name",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab named a connection only when the site had ended its handshake: retail closes the connection of its preconnect as soon as its own side ends, because the HTTP/3 connection of the page can serve the name, so a close that came first left an accept with no name, a broken control and six red rows of ours (run 50956850522, job 157309686194)",
+  "fix": "oss-invisible/playwright@17da359c8437d4d0ea4b4b7ba2c70fba4e17d38d",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_retail_that_closed_the_connection_of_its_preconnect_before_the_site_ended_the_handshake_made_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab named a connection only when the site had ended its handshake: retail closes the connection of its preconnect as soon as its own side ends, because the HTTP/3 connection of the page can serve the name, so a close that came first left an accept with no name, a broken control and six red rows of ours (run 50956850522, job 157309686194)",
+  "fix": "oss-invisible/playwright@17da359c8437d4d0ea4b4b7ba2c70fba4e17d38d",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_ours_that_gives_the_connection_of_its_preconnect_up_is_a_difference_whatever_retail_did",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a connection of ours that was closed during the handshake read as no connection at all: behind a proxy Firefox joins no connection to another, so it is a fault of ours and it has its own signature",
+  "fix": "oss-invisible/playwright@17da359c8437d4d0ea4b4b7ba2c70fba4e17d38d",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_connection_given_up_that_named_another_host_is_no_attempt_of_the_name_that_is_read",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a connection for another name that the client closed during the handshake counted as an attempt of the name that is read, because nothing said its name",
+  "fix": "oss-invisible/playwright@17da359c8437d4d0ea4b4b7ba2c70fba4e17d38d",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_real_request_of_the_preconnect_cell_is_a_subresource_of_the_document_that_names_it_and_the_fence_waits_for_the_preconnect[https-given-up]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the page waited for the whole time of the fence for a preconnect that retail had already made and closed during the handshake",
+  "fix": "oss-invisible/playwright@17da359c8437d4d0ea4b4b7ba2c70fba4e17d38d",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_journey_decides_idle_and_busy_on_events.py::test_a_hung_stock_step_with_nothing_left_to_wait_for_is_a_lost_networkidle_event",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the stock client loses networkidle when a request starts after it fired on its own frame and never gives it back, so a step of stock waited 120 s with nothing left open and the fake web read it as a broken control (run 50956850522, job 157309685974)",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_journey_decides_idle_and_busy_on_events.py::test_a_hung_stock_step_that_lacks_a_condition_is_a_broken_control_that_says_why",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a hung step of stock with something left to explain it must stay a broken control and say which condition is missing",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_journey_decides_idle_and_busy_on_events.py::test_finish_p4_and_the_report_reader_on_a_hung_stock_step",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the stock client loses networkidle when a request starts after it fired on its own frame and never gives it back, so a step of stock waited 120 s with nothing left open and the fake web read it as a broken control (run 50956850522, job 157309685974)",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_journey_decides_idle_and_busy_on_events.py::test_the_cell_behind_a_double_excuses_the_hung_step_of_run_50956850522_and_prints_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the stock client loses networkidle when a request starts after it fired on its own frame and never gives it back, so a step of stock waited 120 s with nothing left open and the fake web read it as a broken control (run 50956850522, job 157309685974)",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_journey_decides_idle_and_busy_on_events.py::test_a_hung_step_keeps_what_its_message_says_as_data",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "what a hung step saw was only text in its message, so the judge could not tell a lost event from a real wait",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_fakeweb_p4_report.py::test_a_driver_that_no_longer_has_the_fault_gives_no_number_and_the_exception_goes_off",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the exception for the lost networkidle event must go off when the installed driver no longer has both halves of the fault",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_p2_load_is_decided_on_events.py::test_a_hung_stock_load_that_lost_its_networkidle_event_is_unsettled_and_ours_is_judged_against_the_declared",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a load of stock hung on the lost networkidle event was read as a broken control in P2",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_p2_load_is_decided_on_events.py::test_a_hung_stock_load_that_lacks_a_condition_stays_a_broken_control",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a hung load of stock with something left to explain it must stay a broken control",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_p2_load_is_decided_on_events.py::test_the_run_reads_the_wait_of_the_client_and_prints_the_lost_event",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the P2 run did not pass the wait of the client to the verdict nor print a lost event",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_p2_load_is_decided_on_events.py::test_the_cell_behind_a_double_excuses_the_lost_event_and_prints_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the P2 cell behind a proxy double did not excuse the lost event of stock nor print it",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_p2_load_is_decided_on_events.py::test_a_hung_load_keeps_what_it_saw_as_data",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "what a hung load saw was only text, so the verdict could not tell a lost event from a real wait",
+  "fix": "oss-invisible/playwright@2ea0dd12b25e7c45f906279c7674dd244c949013",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host_aa_stable.py::test_a_file_of_another_kind_that_the_thread_of_the_catalogs_opened_is_judged",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle left out of the verdict every file that only the thread of the catalogs opened, whatever its kind, so a data file that one engine alone opened there was not seen",
+  "fix": "oss-invisible/playwright@7b23ddaff879133c973d32049c1da98481fa9049",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
  }
 ]

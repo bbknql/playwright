@@ -626,40 +626,53 @@ async def _race(page_impl, tracer, n, walk, state, guard_ms):
             busy.cancel()
 
 
-def hung_message(j, pg, n, tracer, walk, state, noise_seen, exc):
-    """The report of a hung step. The first line names the step's page and the guard and nothing that changes between runs; the others say what the client saw."""
+def timed_out(exc):
+    """True when a wait ended because its time ran out (the hang guard), as the client words it."""
+    return bool(re.search(r"Timeout \d+ms exceeded", first_line(exc)))
+
+
+def hung_facts(j, n, tracer, walk, state, noise_seen, exc):
+    """What a hung step saw, as data: `hung_message` prints it and `judge` reads it (never compared, not in FIELDS)."""
+    try:
+        _busy, detail = busy_now(tracer, n, walk, state)
+    except Exception as problem:
+        detail = {"holds": ["not readable: %s" % first_line(problem)], "unheard": []}
+    return {"noise_done": noise_seen, "timed_out": timed_out(exc), "open": list(tracer.snapshot()),
+            "holds": [j.norm(u) for u in detail["holds"]], "unheard": [[j.norm(u), c, e] for u, c, e in detail["unheard"]]}
+
+
+def hung_message(j, pg, n, tracer, facts, exc):
+    """The report of a hung step. The first line names the step's page and the guard and nothing that changes between runs; the others say what the client saw
+    (`facts`, `hung_facts`)."""
     try:
         url = pg.url
     except Exception:
         url = None
     lines = ["neither networkidle nor a held request after %g s (hang guard) on %s" % (j.hang_guard_ms / 1000, j.norm(url) or "a page that is gone")]
-    try:
-        _busy, detail = busy_now(tracer, n, walk, state)
-    except Exception as problem:
-        detail = {"holds": ["not readable: %s" % first_line(problem)], "unheard": []}
     last = tracer.last
     lines += [
-        "window.__noiseDone seen true: %s" % ("yes" if noise_seen else "no"),
+        "window.__noiseDone seen true: %s" % ("yes" if facts["noise_done"] else "no"),
         "the wait that ended it: %s" % first_line(exc),
-        "requests open per the client: %s" % ("; ".join(tracer.snapshot()) or "none"),
-        "holds open until a later step: %s" % ("; ".join(j.norm(u) for u in detail["holds"]) or "none"),
+        "requests open per the client: %s" % ("; ".join(facts["open"]) or "none"),
+        "holds open until a later step: %s" % ("; ".join(facts["holds"]) or "none"),
         "closed by the site in this step, end not heard by the client: %s" % (
-            "; ".join("%s (closed %d, ends heard %d)" % (j.norm(u), c, e) for u, c, e in detail["unheard"]) or "none"),
+            "; ".join("%s (closed %d, ends heard %d)" % (u, c, e) for u, c, e in facts["unheard"]) or "none"),
         "last request event the client heard: %s" % ("none" if last is None else "%s %s %s" % (last[0], last[1], j.norm(last[2]))),
     ]
     return "\n".join(lines)
 
 
 def decide(j, tracer, pg, n, walk, state):
-    """The outcome of step `n`: `("idle" | "busy", None)`, or `(None, message)` when the step is hung. It waits for the page's noise to be declared done (as `Journey.leave`
+    """The outcome of step `n`: `("idle" | "busy", None, None)`, or `(None, message, facts)` when the step is hung. It waits for the page's noise to be declared done (as `Journey.leave`
     does), then races idle against busy (`_race`); a failure of either wait, or of the race, is a hung step with the message of `hung_message`."""
     noise_seen = False
     try:
         j.stage("noise done", lambda: pg.wait_for_function(NOISE_DONE, timeout=j.hang_guard_ms), page=pg)
         noise_seen = True
-        return pg._sync(_race(pg._impl_obj, tracer, n, walk, state, j.hang_guard_ms)), None
+        return pg._sync(_race(pg._impl_obj, tracer, n, walk, state, j.hang_guard_ms)), None, None
     except Exception as exc:
-        return None, hung_message(j, pg, n, tracer, walk, state, noise_seen, exc)
+        facts = hung_facts(j, n, tracer, walk, state, noise_seen, exc)
+        return None, hung_message(j, pg, n, tracer, facts, exc), facts
 
 
 def outcome_word(rec):
@@ -704,9 +717,9 @@ def run_round(j, tracer, round_no, step_log=None):
             if step_log is not None:
                 rec["idle_error"] = rec["not_measured"]
         else:
-            outcome, message = decide(j, tracer, pg, n, walk, journey_site.STATE)
+            outcome, message, facts = decide(j, tracer, pg, n, walk, journey_site.STATE)
             if outcome is None:       # neither idle nor busy: never one of them, and red (`verdict`)
-                rec["idle"], rec["hung"] = None, message
+                rec["idle"], rec["hung"], rec["hung_facts"] = None, message, facts
                 if step_log is not None:
                     rec["idle_error"] = message.splitlines()[0]
             else:
@@ -963,7 +976,7 @@ def _flat(rec):
 def synthesize_stock(candidate, not_idle_steps):
     """Stock as pages.json declares it: every step ok, idle everywhere except the declared steps. Only these two fields
     are then compared (the other fields are copied from the candidate, `hung` not: a step that hung on ours says nothing about stock)."""
-    return [{k: v for k, v in dict(c, ok=True, idle=c["n"] not in not_idle_steps).items() if k != "hung"} for c in candidate]
+    return [{k: v for k, v in dict(c, ok=True, idle=c["n"] not in not_idle_steps).items() if k not in ("hung", "hung_facts")} for c in candidate]
 
 
 def verdict(candidate, stock, not_idle_steps):
@@ -986,7 +999,7 @@ def verdict(candidate, stock, not_idle_steps):
             if cf.get(k) != sf.get(k):
                 fails.append((c["round"], c["n"], k, sf.get(k), cf.get(k)))
     for s in stock:
-        if s.get("hung"):       # its own row, never an `idle` row: that one goes to `_lost_networkidle` and could be excused
+        if s.get("hung"):       # its own row; `judge` asks `_lost_networkidle` of it too, with the facts of the hung step
             broken.append((s["round"], s["n"], "hung", s["hung"]))
         if not s["ok"]:
             broken.append((s["round"], s["n"], "ok", s["error"]))
@@ -1001,17 +1014,29 @@ def verdict(candidate, stock, not_idle_steps):
 # The one exception to "stock is what pages.json declares" ------------------------------------------------------------------
 # The stock client reports `networkidle` when no request has been open for a while. On a step declared idle it sometimes does not,
 # although nothing is open and nothing has happened for many seconds (run 49135577921, step 13: 217 events, no request open, 9.7 s of
-# silence before the limit): the client lost the event, which is a fault of the control and not of ours.
+# silence before the limit; run 50956850522, step 17: hung for the 120 s of the guard): the client lost the event, which is a fault of
+# the control and not of ours. Why, in its driver (`coreBundle.js`, per frame):
+# 1. the timer of `_startNetworkIdleTimer` sets `_firedNetworkIdleSelf` and `_recalculateNetworkIdle` adds `networkidle` to `_firedLifecycleEvents`;
+# 2. a request of the frame starts: `_inflightRequestStarted` calls `_stopNetworkIdleTimer`, which sets `_firedNetworkIdleSelf` back to false
+#    and leaves `networkidle` among the fired events;
+# 3. the request ends: `_inflightRequestFinished` calls `_startNetworkIdleTimer`, which returns at once because `networkidle` is already fired: no timer;
+# 4. any frame changes state: `_recalculateNetworkIdle` finds `_firedNetworkIdleSelf` false and DELETES `networkidle`. Nothing gives it back until
+#    that frame makes another request; if it is a child frame, the whole page is never idle again.
 
 #: How long the stock client waits with no request in flight before it reports `networkidle`: read from the client's own driver,
 #: `_startNetworkIdleTimer` of the frame (playwright 1.61.0: `playwright/driver/package/lib/coreBundle.js`, the `setTimeout(..., 500)` of
 #: that method; in the sources `packages/playwright-core/src/server/frames.ts`). Never a number of ours.
+#: `_EARLY_RETURN` and `_REMOVES` are the two halves of the fault above: a driver without either of them does not lose the event this
+#: way, and `read_stock_idle_quiet_s` then gives no number, which turns the exception off.
 _QUIET_TIMER = re.compile(r"_startNetworkIdleTimer\(\)\s*\{.{0,600}?setTimeout\(.{0,300}?\}\s*,\s*(\d+)\s*\)", re.S)
+_EARLY_RETURN = re.compile(r'_startNetworkIdleTimer\(\)\s*\{.{0,200}?if\s*\(\s*this\._firedLifecycleEvents\.has\("networkidle"\)[^;{]{0,100}?\)\s*\{?\s*return\b', re.S)
+_REMOVES = re.compile(r'_recalculateNetworkIdle\([^)]*\)\s*\{.{0,1000}?this\._firedLifecycleEvents\.delete\("networkidle"\)', re.S)
 
 
 def read_stock_idle_quiet_s(driver_root=None):
     """The seconds the stock client waits, with no request open, before `networkidle`, read from the installed playwright package
-    (`driver_root`, default the `driver` folder of the package); None when it cannot be read. A None turns the exception off."""
+    (`driver_root`, default the `driver` folder of the package); None when it cannot be read, or when the driver no longer has both halves
+    of the fault (`_EARLY_RETURN`, `_REMOVES`). A None turns the exception off."""
     try:
         if driver_root is None:
             import importlib.util
@@ -1021,7 +1046,8 @@ def read_stock_idle_quiet_s(driver_root=None):
         for path in sorted(pathlib.Path(driver_root).rglob("*.js")):
             text = path.read_text(encoding="utf-8", errors="replace")
             if "_startNetworkIdleTimer" in text:
-                found.update(int(m.group(1)) for m in _QUIET_TIMER.finditer(text))
+                if _EARLY_RETURN.search(text) and _REMOVES.search(text):
+                    found.update(int(m.group(1)) for m in _QUIET_TIMER.finditer(text))
         return found.pop() / 1000.0 if len(found) == 1 else None
     except Exception:
         return None
@@ -1031,13 +1057,34 @@ def _number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _why_not_from_hung_facts(facts):
+    """None when the facts of a hung step leave room for a lost `networkidle` event, else what says it is something else."""
+    if not isinstance(facts, dict) or not all(isinstance(facts.get(k), list) for k in ("open", "holds", "unheard")) \
+            or not all(isinstance(facts.get(k), bool) for k in ("noise_done", "timed_out")):
+        return "the record of what the hung step saw is not whole"
+    if not facts["noise_done"]:
+        return "the noise of the page was never declared done"
+    if not facts["timed_out"]:
+        return "the wait did not end at the hang guard"
+    for key, what in (("open", "request(s) open per the client"), ("holds", "request(s) held until a later step"),
+                      ("unheard", "URL(s) closed by the site whose end the client did not hear")):
+        if facts[key]:
+            return "%d %s" % (len(facts[key]), what)
+    return None
+
+
 def _lost_networkidle(s, stock, evidence, quiet_s, not_idle_steps):
-    """(row, why): `row` when the step of `s` (a round of stock that was busy) is a lost `networkidle` event, else None and what is
+    """(row, why): `row` when the step of `s` (a round of stock that was busy, or hung) is a lost `networkidle` event, else None and what is
     missing. All must hold: the step is declared idle; stock has at least one other round on it and every other round idled; the evidence of this round exists
-    and is whole; no request of the stock client was open at the limit; no event of the client in the last `quiet_s` seconds before it."""
+    and is whole; no request of the stock client was open at the limit; no event of the client in the last `quiet_s` seconds before it. A hung step
+    must also have its facts (`hung_facts`): noise declared done, the wait ended at the guard, nothing open, held or unheard."""
     r, n = s["round"], s["n"]
     if n in not_idle_steps:
         return None, "the step is declared not idle"
+    if s.get("hung"):
+        why = _why_not_from_hung_facts(s.get("hung_facts"))
+        if why:
+            return None, why
     if not _number(quiet_s) or quiet_s <= 0:
         return None, "how long the client waits for networkidle is not known"
     other_rounds = [o for o in stock if o["n"] == n and o["round"] != r]
@@ -1083,7 +1130,7 @@ def judge(candidate, stock, not_idle_steps, evidence=None, quiet_s=None):
     """The verdict of the walks, the one `scripts/run_fakeweb.py` and `scripts/fakeweb_p4_report.py` both call. Returns a dict:
     `fails` and `broken_control` as `verdict` gives them; `ours_off_declared`: (round, step, declared idle, ours idle) wherever OUR
     browser is not in the state pages.json declares, in every round, also where stock is as ours; `stock_lost_idle`: the rounds
-    in which stock lost its networkidle event (not red; see `_lost_networkidle`), whose broken control and whose "ours idle, stock
+    in which stock lost its networkidle event, busy or hung (not red; see `_lost_networkidle`), whose broken control and whose "ours idle, stock
     busy" are dropped, nothing else of them. `evidence` is the report's (side: [{round, n, step, client}]); `quiet_s` how long the
     stock client waits (`read_stock_idle_quiet_s`)."""
     fails, broken = verdict(candidate, stock, not_idle_steps)
@@ -1091,7 +1138,7 @@ def judge(candidate, stock, not_idle_steps, evidence=None, quiet_s=None):
     kept, lost = [], []
     for row in broken:
         r, n, field, err = row
-        if field == "idle":
+        if field in ("idle", "hung"):
             found, why = _lost_networkidle(stock_by[(r, n)], stock, evidence, quiet_s, not_idle_steps)
             if found:
                 lost.append(found)
