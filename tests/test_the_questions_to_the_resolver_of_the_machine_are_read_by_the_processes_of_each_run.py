@@ -7,7 +7,7 @@ What is held, with no browser, no lab and no event log of Windows:
   a run of ours that could not be read is not measured; a run of retail that could not be read is a problem of the reference; a cell with no proxy at its launch, or with no retail through the same proxy, reads nothing;
 * WHAT THE CELL SAYS: its destinations and, from its roads, the names with which its proxy is given and the measures of the exit made at them (``machine_expectation``);
 * THE READING on Windows: the events of the DNS client (the name, the type, the process in the header), the processes of the run (a child whose parent ended stays in it) and the record of a run, whose guard turns a reading that could
-  not see a question at all into a lab error and never into an empty list;
+  not see a question at all into a lab error and never into an empty list; a number that the system gave again is read by the time of the event: who had it then, a process of the run or not;
 * THE READING on Linux: the questions of the client of the run in the log of the resolver of its network, the probe left out.
 """
 from __future__ import annotations
@@ -134,8 +134,8 @@ EVENT = ('<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><
 def test_the_events_of_the_dns_client_are_read_as_the_name_the_type_and_the_process_in_the_header():
     found = machine_resolver()
     text = EVENT % (3006, 17, 812, "Dual.Test.", 1) + EVENT % (3006, 18, 4242, "aus5.mozilla.org", 28) + EVENT % (3008, 19, 812, "dual.test", 1) + EVENT % (3006, 20, 4242, "h.test", 65) + EVENT % (3006, 21, 4242, "x.test", 99)
-    assert found.queries_of(found.parse_events(text)) == [{"name": "dual.test", "type": "A", "pid": 812, "record": 17}, {"name": "aus5.mozilla.org", "type": "AAAA", "pid": 4242, "record": 18},
-                                                          {"name": "h.test", "type": "HTTPS", "pid": 4242, "record": 20}, {"name": "x.test", "type": "TYPE99", "pid": 4242, "record": 21}]
+    assert found.queries_of(found.parse_events(text)) == [{"name": "dual.test", "type": "A", "pid": 812, "record": 17, "time": None}, {"name": "aus5.mozilla.org", "type": "AAAA", "pid": 4242, "record": 18, "time": None},
+                                                          {"name": "h.test", "type": "HTTPS", "pid": 4242, "record": 20, "time": None}, {"name": "x.test", "type": "TYPE99", "pid": 4242, "record": 21, "time": None}]
     assert found.parse_events("") == [] and found.parse_events("<?xml version='1.0'?>\n") == []
 
 
@@ -238,6 +238,129 @@ def test_a_reading_that_could_not_see_the_question_of_the_test_is_a_lab_error_an
 def test_a_probe_found_in_the_lab_dns_with_a_dot_or_a_case_is_the_same_name():
     sought = windows(events(), probe_slice=[{"name": PROBE.upper() + ".", "type": "A", "client": "unknown"}])
     assert sought["lab_error"] is None and sought["questions"] == []
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a number that the system gives again
+
+ROOT, GIVEN_AGAIN = 100, 500
+TELEMETRY = ["firefox", "--backgroundtask", "pingsender", "https://incoming.telemetry.mozilla.org/x", "ping1"]
+BROWSING = ["firefox", "-no-remote", "-profile", "P", "-juggler-pipe"]
+
+
+class Machine:
+    """The processes of a machine as the reader sees them: ``rows`` ``(pid, ppid, name, created)`` and the command line of each pid now."""
+
+    def __init__(self) -> None:
+        self.rows: List[Any] = [(ROOT, 1, "python.exe", 10.0)]
+        self.lines: Dict[int, List[str]] = {}
+
+    def born(self, pid: int, ppid: int, name: str, created: float, line: Optional[List[str]] = None) -> None:
+        self.rows = [r for r in self.rows if r[0] != pid] + [(pid, ppid, name, created)]
+        self.lines[pid] = line or []
+
+    def ends(self, pid: int) -> None:
+        self.rows = [r for r in self.rows if r[0] != pid]
+
+    def tree(self) -> Any:
+        return machine_resolver().ProcessTree(ROOT, read=lambda: list(self.rows), read_command=lambda pid: self.lines.get(pid))
+
+
+def asked_at(name: str, kind: str, pid: int, at: Optional[float], flagged: bool = False) -> Dict[str, Any]:
+    return dict(question(name, kind, pid), time=at, options=machine_resolver().DONT_RESET_TTL_VALUES if flagged else 0)
+
+
+def read_of(tree_read: Any, roles: Any, *asked: Dict[str, Any]) -> Dict[str, Any]:
+    probe = [asked_at(PROBE, "A", HARNESS, 20.0)]
+    return machine_resolver().windows_record(probe + list(asked), tree_read, HARNESS, PROBE, lab_dns(PROBE), roles=roles)
+
+
+def stopped(tree: Any) -> Any:
+    found = tree.stop()
+    return found, tree.roles()
+
+
+def test_the_questions_of_a_telemetry_process_of_the_cell_before_are_not_read_as_the_browser_that_took_its_number():
+    """The red of job 157333078833, cell ``by-name-socks5-udp``: a telemetry process of the cell before asked for the gateway (A and AAAA with no flag, one question of the TTL), its events came into the channel after the mark, and its number went to a process of the new browser."""
+    machine = Machine()
+    machine.born(200, ROOT, "firefox.exe", 11.0, BROWSING)
+    tree = machine.tree()
+    tree.observe()
+    machine.born(GIVEN_AGAIN, 200, "firefox.exe", 40.0, ["firefox", "-contentproc", "socket"])      # born after the telemetry process asked
+    tree.observe()
+    read, roles = stopped(tree)
+    gateway = "multi-gateway.test"
+
+    def lookups(at: float, entries: int) -> List[Dict[str, Any]]:
+        """The events of one entry of the cache of each of A and AAAA and ``entries - 1`` renewals: two with no flag and one with it, then one of each."""
+        return [asked_at(gateway, kind, GIVEN_AGAIN, at, flagged) for kind in ("A", "AAAA") for flagged in [False, False, True] + [False, True] * (entries - 1)]
+
+    sought = read_of(read, roles, *(lookups(30.0, 1) + lookups(41.0, 2)))
+    assert sought["counts"]["browser"] == {gateway + "/A": 1, gateway + "/AAAA": 1}, sought["counts"]
+    assert sought["ttl"] == {"browser": {gateway + "/A": 2, gateway + "/AAAA": 2}}, sought["ttl"]
+    assert sought["other"] == [gateway + "/A %d" % GIVEN_AGAIN, gateway + "/AAAA %d" % GIVEN_AGAIN] and sought["lab_error"] is None
+    assert sought.get("kept_out_by_birth") == ["%s/%s %d: 10.000 s before the birth of firefox.exe" % (gateway, kind, GIVEN_AGAIN) for kind in ("A", "A", "A", "AAAA", "AAAA", "AAAA")]
+
+
+def test_a_number_that_goes_from_a_browser_to_a_telemetry_process_of_the_run_is_read_by_the_life_of_each_event():
+    machine = Machine()
+    machine.born(200, ROOT, "firefox.exe", 11.0, BROWSING)
+    machine.born(GIVEN_AGAIN, 200, "firefox.exe", 12.0, ["firefox", "-contentproc", "tab"])
+    tree = machine.tree()
+    tree.observe()
+    machine.born(GIVEN_AGAIN, 200, "firefox.exe", 30.0, TELEMETRY)
+    tree.observe()
+    read, roles = stopped(tree)
+    sought = read_of(read, roles, asked_at("early.test", "A", GIVEN_AGAIN, 15.0), asked_at("late.test", "A", GIVEN_AGAIN, 31.0))
+    assert sought["counts"]["browser"] == {"early.test/A": 1}, sought["counts"]
+    assert sought["counts"].get("ping") == {"late.test/A": 1}, sought["counts"]
+    assert tree.processes() == {machine_resolver().ROLE_PING: 1, machine_resolver().ROLE_GENERATOR: 0}
+
+
+def test_a_number_that_goes_to_a_program_outside_the_run_takes_its_later_questions_out_of_the_run():
+    machine = Machine()
+    machine.born(200, ROOT, "firefox.exe", 11.0, BROWSING)
+    machine.born(GIVEN_AGAIN, 200, "firefox.exe", 12.0, ["firefox", "-contentproc", "tab"])
+    tree = machine.tree()
+    tree.observe()
+    machine.born(GIVEN_AGAIN, 1, "updater.exe", 30.0)
+    tree.observe()
+    read, roles = stopped(tree)
+    sought = read_of(read, roles, asked_at("early.test", "A", GIVEN_AGAIN, 15.0), asked_at("late.test", "A", GIVEN_AGAIN, 31.0))
+    assert sought["counts"]["browser"] == {"early.test/A": 1}, sought["counts"]
+    assert sought["other"] == ["late.test/A %d updater.exe" % GIVEN_AGAIN] and sought["questions"] == ["early.test/A"], sought
+
+
+def test_the_children_of_both_lives_of_a_number_of_the_run_are_of_the_run():
+    machine = Machine()
+    machine.born(GIVEN_AGAIN, ROOT, "firefox.exe", 11.0, TELEMETRY)
+    machine.born(600, GIVEN_AGAIN, "firefox.exe", 12.0, BROWSING)
+    tree = machine.tree()
+    tree.observe()
+    machine.born(GIVEN_AGAIN, ROOT, "firefox.exe", 30.0, TELEMETRY)
+    machine.born(700, GIVEN_AGAIN, "firefox.exe", 31.0, BROWSING)
+    tree.observe()
+    read, roles = stopped(tree)
+    assert sorted(read) == [ROOT, GIVEN_AGAIN, 600, 700]
+    assert tree.processes() == {machine_resolver().ROLE_PING: 2, machine_resolver().ROLE_GENERATOR: 0}, "both lives of the number are processes of the run"
+
+
+def test_an_event_with_no_time_of_a_number_of_a_tree_with_its_lives_is_a_lab_error():
+    machine = Machine()
+    machine.born(200, ROOT, "firefox.exe", 11.0, BROWSING)
+    tree = machine.tree()
+    tree.observe()
+    read, roles = stopped(tree)
+    sought = read_of(read, roles, asked_at("dual.test", "A", 200, None))
+    assert sought["lab_error"] is not None and "says no time" in sought["lab_error"] and "200" in sought["lab_error"], sought
+    assert sought["questions"] == []
+
+
+def test_the_time_of_an_event_is_read_from_time_created():
+    found = machine_resolver()
+    text = (EVENT % (3006, 17, 812, "dual.test", 1)).replace("<Channel>", "<TimeCreated SystemTime='2026-12-22T10:11:12.5000000Z'/><Channel>")
+    assert found.parse_events(text)[0].get("time") == 1797934272.5
+    assert found.queries_of(found.parse_events(text))[0].get("time") == 1797934272.5
+    assert found.parse_events(EVENT % (3006, 18, 812, "dual.test", 1))[0].get("time", "no key") is None
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the record of a run on Linux
@@ -505,7 +628,7 @@ REAL_EVENT = ("<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/eve
 def test_the_events_as_wevtutil_writes_them_with_single_quotes_are_read_with_the_name_the_type_and_the_process():
     found = machine_resolver()
     text = REAL_EVENT % (3006, 17, 812, "Dual.Test.", 1) + "\r\n" + REAL_EVENT % (3006, 18, 4242, "aus5.mozilla.org", 28) + "\r\n" + REAL_EVENT % (3008, 19, 812, "dual.test", 1)
-    assert found.queries_of(found.parse_events(text)) == [{"name": "dual.test", "type": "A", "pid": 812, "record": 17, "options": 1073741824}, {"name": "aus5.mozilla.org", "type": "AAAA", "pid": 4242, "record": 18, "options": 1073741824}]
+    assert found.queries_of(found.parse_events(text)) == [{"name": "dual.test", "type": "A", "pid": 812, "record": 17, "time": 1797746888.9344373, "options": 1073741824}, {"name": "aus5.mozilla.org", "type": "AAAA", "pid": 4242, "record": 18, "time": 1797746888.9344373, "options": 1073741824}]
     assert [e["event"] for e in found.parse_events(text)] == [3006, 3006, 3008] and found.parse_events(text)[0]["data"] == {"QueryName": "Dual.Test.", "QueryType": "1", "QueryOptions": "1073741824"}
     assert found.count_raw_events(text) == 3
     both = found.parse_events(REAL_EVENT % (3006, 1, 5, "a.test", 1) + EVENT % (3006, 2, 6, "b.test", 28))
