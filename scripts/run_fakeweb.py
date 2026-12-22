@@ -168,15 +168,16 @@ def main(argv=None):
 
     if args.no_stock:       # stock is what pages.json says it is
         stock = [dict(c, idle=declared.get(c["pattern"], "idle") == "idle", hung=None) for c in candidate]
-    fails, broken, unsettled = profile_p2.verdict(candidate, stock, declared, may_lose)
+    fails, broken, unsettled = profile_p2.verdict(candidate, stock, declared, may_lose, profile_p4.read_stock_idle_quiet_s())
     return finish_p2(args, patterns, candidate, stock, fails, broken, unsettled, may_lose)
 
 
 def finish_p2(args, patterns, candidate, stock, fails, broken, unsettled, may_lose):
     """The report of a P2 run (written to --out), the lines printed, and the exit code: 1 on a fail or a broken control, never on unsettled alone."""
     by_key = {(c["round"], c["pattern"], c["canary"], c["after"]): c for c in stock}
-    unsettled_cells = [{"round": key[0], "pattern": key[1], "in_flight": [r.get("url") for r in by_key[key].get("in_flight") or []]}
-                       for key, _err in unsettled]
+    unsettled_cells = [{"round": key[0], "pattern": key[1], "in_flight": [r.get("url") for r in by_key[key].get("in_flight") or []],
+                        **({"lost_event": err} if by_key[key].get("hung") else {})}
+                       for key, err in unsettled]
     rate = {pattern: {"unsettled": sum(1 for u in unsettled_cells if u["pattern"] == pattern),
                       "rounds": sum(1 for c in stock if c["pattern"] == pattern and not c["canary"])}
             for pattern in may_lose}
@@ -200,7 +201,8 @@ def finish_p2(args, patterns, candidate, stock, fails, broken, unsettled, may_lo
         for line in hung_lines(stock, key):
             print(line)
     for cell in unsettled_cells:
-        print("STOCK UNSETTLED  %s round %d: %s (pages.json stock_firefox_may_lose)" % (cell["pattern"], cell["round"], ", ".join(map(str, cell["in_flight"]))))
+        why = cell.get("lost_event") or "%s (pages.json stock_firefox_may_lose)" % ", ".join(map(str, cell["in_flight"]))
+        print("STOCK UNSETTLED  %s round %d: %s" % (cell["pattern"], cell["round"], why))
     print("cells: %d, fails: %d, broken controls: %d, stock unsettled: %d" % (len(candidate), len(fails), len(broken), len(unsettled_cells)))
     return 1 if (fails or broken) else 0
 

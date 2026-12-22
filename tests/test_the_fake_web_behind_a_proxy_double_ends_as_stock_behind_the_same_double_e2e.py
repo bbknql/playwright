@@ -202,7 +202,9 @@ def _ours(sync_playwright: Any, lab: Lab, proxy: lab_of.LabProxy, kind: str, bin
 
 
 def _p2_problems(candidate, stock, may_lose) -> List[str]:
-    fails, broken, _unsettled = profile_p2.verdict(candidate, stock, PAGES["stock_firefox"], may_lose)
+    fails, broken, unsettled = profile_p2.verdict(candidate, stock, PAGES["stock_firefox"], may_lose, profile_p4.read_stock_idle_quiet_s())
+    for key, why in unsettled:
+        print("STOCK UNSETTLED  %s round %d: %s" % (key[1], key[0], why))
     return (["ours, round %d %s%s: %s" % (key[0], key[1], " (canary after %s)" % key[3] if key[2] else "", err) for key, err in fails]
             + ["BROKEN CONTROL, the control (Playwright's Firefox with the resolver settings of ours) did not idle on %s round %d: %s" % (key[1], key[0], err) for key, err in broken])
 
@@ -214,6 +216,8 @@ def _p4_problems(candidate, stock, logs, site_records) -> List[str]:
     keys = {(r, n) for r, n, *_ in first["fails"] + first["broken_control"] + first["ours_off_declared"]}
     evidence = {side: runner.step_evidence(keys, logs[side][1], logs[side][0], site_records) for side in logs} if keys else None
     result = profile_p4.judge(candidate, stock, not_idle, evidence, profile_p4.read_stock_idle_quiet_s())
+    for row in result["stock_lost_idle"]:
+        print(profile_p4.lost_line(row))
     return (["ours, round %d step %d %s: control=%r ours=%r" % (r, n, field, want, got) for r, n, field, want, got in result["fails"]]
             + ["ours, round %d step %d idle: declared=%r ours=%r" % (r, n, declared, got) for r, n, declared, got in result["ours_off_declared"]]
             + ["BROKEN CONTROL, the control (Playwright's Firefox with the resolver settings of ours), round %d step %d (%s): %s" % (r, n, field, err) for r, n, field, err in result["broken_control"]])

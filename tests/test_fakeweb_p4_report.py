@@ -948,7 +948,8 @@ def test_the_two_programs_judge_with_one_function():
 
 # How long the client waits is read from its driver, not chosen ------------------------------------------------------------------------
 
-#: The method of the frame that starts the wait (playwright 1.61.0, playwright/driver/package/lib/coreBundle.js lines 23632 to 23640).
+#: The method of the frame that starts the wait (playwright 1.61.0, playwright/driver/package/lib/coreBundle.js lines 23632 to 23640), and the lines of `_recalculateNetworkIdle` (22642 to 22645) that
+#: delete the event.
 DRIVER_SNIPPET = """      _startNetworkIdleTimer() {
         assert(!this._networkIdleTimer);
         if (this._firedLifecycleEvents.has("networkidle") || this._detachedScope.isClosed())
@@ -959,6 +960,12 @@ DRIVER_SNIPPET = """      _startNetworkIdleTimer() {
         }, %s);
       }
       _stopNetworkIdleTimer() {
+      _recalculateNetworkIdle(frameThatAllowsRemovingNetworkIdle) {
+        if (frameThatAllowsRemovingNetworkIdle !== this && this._firedLifecycleEvents.has("networkidle") && !isNetworkIdle) {
+          this._firedLifecycleEvents.delete("networkidle");
+          this.emit(_Frame.Events.RemoveLifecycle, "networkidle");
+        }
+      }
 """
 
 
@@ -976,6 +983,15 @@ def test_how_long_the_client_waits_is_read_from_its_driver(tmp_path):
     other = tmp_path / "other"
     other.mkdir()
     assert profile_p4.read_stock_idle_quiet_s(_driver(other, DRIVER_SNIPPET % "750")) == 0.75
+
+
+@pytest.mark.parametrize("fixed", [('this._firedLifecycleEvents.delete("networkidle");', ""),
+                                   ('this._firedLifecycleEvents.has("networkidle") || ', "")], ids=["no delete", "no early return"])
+def test_a_driver_that_no_longer_has_the_fault_gives_no_number_and_the_exception_goes_off(tmp_path, fixed):
+    profile_p4 = runner.profile_p4
+    snippet = DRIVER_SNIPPET % "500"
+    assert snippet.count(fixed[0]) == 1
+    assert profile_p4.read_stock_idle_quiet_s(_driver(tmp_path, snippet.replace(*fixed))) is None
 
 
 def test_a_driver_without_the_timer_gives_no_number_and_the_exception_stays_off(tmp_path):
