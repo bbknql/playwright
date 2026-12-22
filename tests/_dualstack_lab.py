@@ -1424,6 +1424,36 @@ def netsh_request_queues() -> str:
     return run(NETSH_REQUEST_QUEUES, check=False, timeout=60).stdout
 
 
+#: The blocks of UDP ports Windows keeps reserved, one command per family: no bind of port 0 gets one of them. The blocks change while the machine runs.
+NETSH_KEPT_PORTS = tuple(["netsh", "int", family, "show", "excludedportrange", "protocol=udp"] for family in ("ipv4", "ipv6"))
+
+
+def fused_port_blocks(blocks: Sequence[Sequence[int]]) -> List[List[int]]:
+    """``[first, last]`` blocks, sorted, with those that touch or overlap made one."""
+    out: List[List[int]] = []
+    for first, last in sorted((int(a), int(b)) for a, b in blocks):
+        if out and first <= out[-1][1] + 1:
+            out[-1][1] = max(out[-1][1], last)
+        else:
+            out.append([first, last])
+    return out
+
+
+def parse_kept_ports(text: str) -> List[List[int]]:
+    """The blocks of the table netsh prints for ``show excludedportrange`` (``[first, last]``, fused). Only the line of dashes of the table and the digits at the start of a line are read, so the language of Windows does not
+    matter. A table with no row is no block; a text with no table is a ``LabError`` with what netsh said."""
+    if not re.search(r"(?m)^-{3,}[ \t]+-{3,}", text):
+        raise LabError("netsh printed no table of the excluded port ranges: %r" % text.strip())
+    return fused_port_blocks(re.findall(r"(?m)^[ \t]*(\d+)[ \t]+(\d+)", text))
+
+
+def kept_udp_ports() -> List[List[int]]:
+    """The blocks of UDP ports the system keeps now, of the two families, fused; none outside Windows. A netsh that fails or prints no table is a ``LabError``, never an empty list."""
+    if sys.platform != "win32":
+        return []
+    return fused_port_blocks([block for argv in NETSH_KEPT_PORTS for block in parse_kept_ports(run(argv, timeout=60).stdout)])
+
+
 def services_of_pid(pid: int) -> List[str]:
     """The names of the Windows services hosted by process ``pid`` (Win32_Service ProcessId): empty when it is not a service."""
     out = powershell("Get-CimInstance -ClassName Win32_Service -Filter 'ProcessId = %d' | ForEach-Object { $_.Name }" % pid, check=False).stdout

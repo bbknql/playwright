@@ -1852,25 +1852,48 @@ def context_webrtc_columns(record: Dict[str, Any], context: str, road: Optional[
 #: The further connections the page makes where its host ports are judged (the check ``host-ports`` and its reference), and the longest climb between two ports of one connection that still is one.
 HOST_PORTS_REPEATS = 2
 HOST_PORTS_CLIMB = 64
+#: The dynamic UDP ports of Windows, the range a port 0 comes from and ours too: after the last comes the first.
+HOST_PORTS_DYNAMIC = (49152, 65535)
+
+
+def host_port_climbs(ports: Sequence[int], kept: Sequence[Sequence[int]] = ()) -> List[int]:
+    """The climbs between the ports of one connection, counted in the ports the system could give: the ports of the ``kept`` blocks between two of them do not count, so 1 is the next port it could give. With every port in
+    ``HOST_PORTS_DYNAMIC`` the ports are on a circle and the longest climb is left out: it is the stretch the connection did not go through."""
+    ordered = sorted(ports)
+    first, last = HOST_PORTS_DYNAMIC
+
+    def held(low: int, high: int) -> int:
+        return sum(max(0, min(end, high) - max(start, low) + 1) for start, end in kept)
+
+    climbs = [b - a - held(a + 1, b - 1) for a, b in zip(ordered, ordered[1:])]
+    if all(first <= port <= last for port in ordered):
+        low, high = ordered[0], ordered[-1]
+        climbs.append((last - high) + (low - first) + 1 - held(high + 1, last) - held(first, low - 1))
+        climbs.remove(max(climbs))
+    return climbs
 
 
 def host_ports_reading(webrtc: Any) -> str:
     """How the UDP ports of the host candidates stand to each other, whatever the candidates say of their address (an mDNS name has no family, so ``rel:ports_consecutive`` reads nothing of it): ``consecutive``, ``apart``,
     or ``one`` when there are no two to compare; unmeasured when the gathering of a connection did not complete. No port is in the reading.
 
-    Retail asks the kernel for port 0, and the Windows kernel draws a base and gives the next FREE port: a second socket gets the port after the first unless another one holds it, and then a later one (measured on
+    Retail asks the kernel for port 0, and the Windows kernel draws a base and gives the next FREE port: a second socket gets the port after the first unless another one holds it or the system keeps it, and then a later one. The
+    blocks the system keeps are read from the machine at that moment (``webrtc["host_ports_kept"]``) and their ports are not counted (``host_port_climbs``); unread, the reading is unmeasured. Measured on
     loopback: with N+1 held, 2987 pairs of 2997 came out at N+2). Ours does the same (``StealthHostPorts::NextAvailable``). So one connection does not tell the rule from the neighbours: the page makes three
     (``HOST_PORTS_REPEATS`` more), and the reading is ``consecutive`` when at least one has its ports at a distance of exactly 1 and in all the others each port climbs from the one before by 1 to ``HOST_PORTS_CLIMB``
-    (the ports between were not free); anything else is ``apart``: ports chosen at random are thousands apart, and ports never next to each other are another rule."""
+    (the ports between were held by other programs); anything else is ``apart``: ports chosen at random are thousands apart, and ports never next to each other are another rule."""
     if not isinstance(webrtc, dict) or webrtc.get("gathering") != "complete":
         return UNMEASURED
     repeats = webrtc.get("host_repeats") or []
     if any(c.get("gathering") != "complete" for c in repeats):
         return UNMEASURED
+    kept = webrtc.get("host_ports_kept", [])
+    if kept is None:
+        return UNMEASURED
     connections = [[c["port"] for c in webrtc.get("candidates") or [] if c.get("type") == "host" and c.get("protocol") == "udp"]] + [c.get("ports") or [] for c in repeats]
     if any(len(ports) < 2 for ports in connections):
         return "one"
-    climbs = [[b - a for a, b in zip(sorted(ports), sorted(ports)[1:])] for ports in connections]
+    climbs = [host_port_climbs(ports, kept) for ports in connections]
     exact = any(all(step == 1 for step in steps) for steps in climbs)
     return "consecutive" if exact and all(1 <= step <= HOST_PORTS_CLIMB for steps in climbs for step in steps) else "apart"
 
