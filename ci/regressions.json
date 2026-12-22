@@ -5358,5 +5358,26 @@
   "fix": "oss-invisible/playwright@71a035c23ba8c6afd2bfacccdab8de0347a9bc2a",
   "pr": "oss-invisible/playwright#746",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_count_of_the_ping_processes_of_a_run_does_not_depend_on_the_polling_alone.py::test_a_run_leaves_the_process_of_the_tests_no_adopter_of_the_orphans_of_the_other_tests",
+  "os": [
+   "linux"
+  ],
+  "defect": "a run of the dual-stack lab made the process of the tests the adopter of the orphans of its descendants and never gave the role back: the detached git of a later test stayed a dead child of that process, and a test that waits for the name of its own child read ['git'] (job 157899939958)",
+  "fix": "oss-invisible/playwright@f8a7251a9bf313fdf503e75224860f5e3a86c9de",
+  "pr": "oss-invisible/playwright#746",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_publish_gate_wiring.py::test_the_suite_before_the_upload_runs_on_the_workers_of_a_round",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "publish.yml ran the suite in one process and the rounds run it on four workers, one file to a worker: a file that depends on what another file left in the process was first seen in the run of a tag, where a red is a version number that is never published",
+  "fix": "oss-invisible/playwright@f8a7251a9bf313fdf503e75224860f5e3a86c9de",
+  "pr": "oss-invisible/playwright#746",
+  "added": "2026-12-22"
  }
 ]
