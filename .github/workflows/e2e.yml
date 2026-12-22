@@ -403,9 +403,9 @@ jobs:
           TRAP_NODES: >-
             tests/test_a_turn_name_over_tcp_goes_through_the_proxy_of_the_context_e2e.py::test_a_turn_server_named_over_tcp_is_resolved_by_the_doh_through_the_proxy_of_the_context
             tests/test_nothing_leaves_but_the_proxy_e2e.py::test_a_kind_of_page_work_leaves_only_through_the_proxy_of_its_context
+            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_a_probe_of_a_context_leaves_only_through_its_proxy
             tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_a_beacon_sent_as_a_context_closes_resolves_through_its_proxy
             tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_a_peerconnection_of_a_torn_down_window_leaves_only_through_the_proxy
-            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_a_probe_of_a_context_leaves_only_through_its_proxy
             tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_the_native_sink_hears_a_native_lookup
             tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_the_ocsp_request_of_a_trusted_page_leaves_only_through_the_proxy
             tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_the_same_peerconnection_of_an_attached_iframe_leaves_only_through_the_proxy
