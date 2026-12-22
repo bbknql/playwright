@@ -3306,6 +3306,60 @@ def test_ports_that_are_not_the_next_free_one_are_apart(ports):
     assert m.host_ports_reading(_connections(*ports)) == "apart"
 
 
+#: The host ports of run 50942508093 (retail, then ours) and the block of 100 ports Windows kept there, between 54431 and 54532.
+KEPT_RUN_RETAIL = ((54425, 54426), (54428, 54429), (54431, 54532))
+KEPT_RUN_OURS = ((55115, 55116), (49359, 49360), (54404, 54406))
+KEPT_BLOCK = [[54432, 54531]]
+
+
+def _kept(ports: Sequence[Tuple[int, ...]], kept: Any) -> Dict[str, Any]:
+    return {**_connections(*ports), "host_ports_kept": kept}
+
+
+def test_a_climb_over_a_block_the_system_keeps_is_consecutive():
+    """Run 50942508093: retail had 54431 and 54532 with the 100 ports between kept by Windows, read as ``apart``."""
+    assert m.host_ports_reading(_kept(KEPT_RUN_RETAIL, KEPT_BLOCK)) == "consecutive"
+    assert m.host_ports_reading(_kept(KEPT_RUN_OURS, KEPT_BLOCK)) == "consecutive"
+
+
+@pytest.mark.parametrize("ports, kept", [
+    (KEPT_RUN_RETAIL, []),
+    (KEPT_RUN_RETAIL, [[54632, 54731]]),
+    (((54425, 54426), (54428, 54429), (54431, 54632)), KEPT_BLOCK),
+], ids=["no-block", "a-block-elsewhere", "a-block-over-half-of-the-climb"])
+def test_a_block_the_system_keeps_excuses_nothing_else(ports, kept):
+    assert m.host_ports_reading(_kept(ports, kept)) == "apart"
+
+
+def test_the_host_ports_are_counted_on_the_circle_of_the_dynamic_range():
+    assert m.host_port_climbs((65535, 49152)) == [1]
+    assert m.host_port_climbs((65530, 49200)) == [54], "53 ports between the two, over the end of the range"
+    assert m.host_ports_reading(_connections((65535, 49152), (50000, 50001), (50003, 50004))) == "consecutive"
+    assert m.host_ports_reading(_connections((65530, 49200), (50000, 50001), (50003, 50004))) == "consecutive"
+    assert m.host_ports_reading(_connections((65530, 49200), (50000, 50002), (50003, 50005))) == "apart", "a climb of 54 alone is not the next port"
+
+
+def test_the_kept_blocks_that_could_not_be_read_leave_the_ports_unmeasured():
+    assert m.host_ports_reading(_kept(KEPT_RUN_OURS, None)) == m.UNMEASURED
+
+
+@pytest.mark.parametrize("answer, written", [(KEPT_BLOCK, KEPT_BLOCK), (lab.LabError("netsh said no"), None)], ids=["read", "not-read"])
+def test_the_blocks_the_system_keeps_are_read_after_the_further_connections(monkeypatch, answer, written):
+    def kept_udp_ports():
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(lab, "kept_udp_ports", kept_udp_ports)
+    monkeypatch.setattr(cells, "safe_eval", lambda tab, script: ({"done": True, "connections": []}, None))
+    monkeypatch.setattr(cells, "wait_until", lambda condition, seconds, pause: condition())
+    result: Dict[str, Any] = {}
+    errors: List[str] = []
+    cells.measure_host_repeats(SimpleNamespace(pause=None), 2, result, errors)
+    assert result["host_ports_kept"] == written
+    assert any("the ports the system keeps could not be read: netsh said no" in said for said in errors) == (written is None)
+
+
 def test_a_further_connection_that_did_not_complete_leaves_the_ports_unmeasured():
     assert m.host_ports_reading(_connections((1000, 1001), (1002, 1003), (1004, 1005), gathering="gathering")) == m.UNMEASURED
     assert m.host_ports_reading(_connections((1000, 1001), (1002, 1003), (), gathering=m.UNMEASURED)) == m.UNMEASURED
