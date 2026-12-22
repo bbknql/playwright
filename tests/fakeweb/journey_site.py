@@ -85,7 +85,8 @@ def link(ctx, path, **params):
 # Deterministic noise. Every slow response is held by the server until an event releases it (a /release
 # call from the page, or the walk reaching a given step), never by a timer; nothing is aborted or removed
 # while a request is in flight; the only things fired while leaving a page are one sendBeacon and one
-# keepalive POST. A page that must stay "not idle" says so explicitly (see PARK_PAGES).
+# keepalive POST (only the POST when its tab closes: stage 10). A page that must stay "not idle" says so
+# explicitly (see PARK_PAGES).
 DET_JS = r"""
 const tok = Math.random().toString(36).slice(2, 8);
 const rel = (id) => get(A + '/release?id=' + id);
@@ -169,9 +170,11 @@ for (let i = 0; i < 3; i++) {
   fetch(A + '/stream?id=ab' + i, {signal: c.signal}).then(() => { c.abort(); return rel('stream-ab' + i); }).catch(noop)
     .then(() => { streamsOpen--; noiseDone(); });
 }
-// 10. leaving the page: one sendBeacon and one keepalive POST
+// 10. leaving the page: one sendBeacon and one keepalive POST. A page whose tab closes, which the walk tells it first (`__tabCloses`,
+// profile_p4.TAB_CLOSES), sends only the POST: Firefox opens the channel of a beacon through the process of the page, which goes with
+// the tab, so that beacon may never be sent; a keepalive fetch is carried out by the parent process.
 addEventListener('pagehide', () => {
-  navigator.sendBeacon(O + '/beacon?t=pagehide&n=1', 'bye');
+  if (!window.__tabCloses) navigator.sendBeacon(O + '/beacon?t=pagehide&n=1', 'bye');
   fetch(O + '/beacon?t=pagehide&n=2', {method: 'POST', keepalive: true, mode: 'no-cors', body: 'x'}).catch(noop);
 });
 """

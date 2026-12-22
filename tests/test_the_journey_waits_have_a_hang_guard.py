@@ -126,14 +126,16 @@ def test_navigate_gives_expect_navigation_the_guard_and_keeps_what_the_step_asks
 
 
 def test_leave_gives_the_wait_for_the_noise_the_guard():
-    page, tab = Page(), Page(url=O + "/partner/1")
+    page, tab, closed = Page(), Page(url=O + "/partner/1"), Page(url=O + "/partner/2")
     j = journey(page)
     ran = []
     j.leave(lambda: ran.append("page"))
     j.leave(lambda: ran.append("tab"), page=tab)
+    j.leave(lambda: ran.append("closed"), page=closed, closes=True)
     assert page.calls == [("wait_for_function", (profile_p4.NOISE_DONE,), {"timeout": 120000})]
     assert tab.calls == [("wait_for_function", (profile_p4.NOISE_DONE,), {"timeout": 120000})]
-    assert ran == ["page", "tab"]
+    assert closed.calls == [("wait_for_function", (profile_p4.NOISE_DONE + " && " + profile_p4.TAB_CLOSES,), {"timeout": 120000})], "told in the wait for its noise, with its guard"
+    assert ran == ["page", "tab", "closed"]
 
 
 def test_a_timeout_of_the_noise_names_the_wait_the_page_and_the_last_request(site):
@@ -267,8 +269,9 @@ def test_no_page_of_the_walk_links_to_the_pages_that_hold_load():
 
 
 class ClosingContext:
-    """A context whose pages send their pagehide requests (a beacon and a keep-alive POST each) after close() has returned: they reach the site
-    when the walk first waits on the site's events (`State.cond`), the moment a real server gets them is after close() and before the walk's next stage."""
+    """A context whose pages send their pagehide requests after close() has returned: they reach the site when the walk first waits on the site's events
+    (`State.cond`), the moment a real server gets them is after close() and before the walk's next stage. As the site's script does, a page that was told
+    that its tab closes (profile_p4.TAB_CLOSES) sends the keep-alive POST alone, and one that was not sends a beacon before it."""
 
     def __init__(self, site, urls):
         self.site, self.pages, self.closed = site, [Page(url=u) for u in urls], False
@@ -288,11 +291,12 @@ class ClosingContext:
     def arrive(self):
         for page in self.pages:
             if "noise=0" not in page.url:
-                self.site.record(0, "POST", "/beacon", {"t": ["pagehide"], "n": ["1"]})
+                if ("wait_for_function", (profile_p4.TAB_CLOSES,), {"timeout": profile_p4.HANG_GUARD_MS}) not in page.calls:
+                    self.site.record(0, "POST", "/beacon", {"t": ["pagehide"], "n": ["1"]})
                 self.site.record(0, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})
 
 
-@pytest.mark.parametrize("urls, sent", [([A + "/?x=1"], 2), ([A + "/", O + "/partner/1"], 4), ([A + "/?noise=0"], 0)])
+@pytest.mark.parametrize("urls, sent", [([A + "/?x=1"], 1), ([A + "/", O + "/partner/1"], 2), ([A + "/?noise=0"], 0)])
 def test_the_walk_returns_once_the_site_has_the_requests_its_last_pages_send_as_the_context_closes_them(site, monkeypatch, urls, sent):
     """Run 47209890618 (Windows, network oracle, seed 2): the pagehide beacon of the last page reached the lab after the walk had returned, in "end" and not
     in step 17. The walk waits for the event (the requests at the site), never for a time: a page without noise sends none and is not waited for."""
@@ -316,5 +320,6 @@ def test_the_walk_returns_once_the_site_has_the_requests_its_last_pages_send_as_
     profile_p4.drive(SimpleNamespace(new_context=lambda: context), A, O)
     assert context.closed
     assert profile_p4.pagehide_requests() == sent, "the walk returned with %d of the %d pagehide requests of its last pages at the site" % (profile_p4.pagehide_requests(), sent)
+    assert [e["n"] for e in site.events] == ["2"] * sent, "a page that closes with the context was not told so, and sent a beacon"
     assert bool(looks) == bool(sent), "a walk whose last pages send nothing waited %d time(s)" % len(looks)
     assert looks in ([], [profile_p4.HANG_GUARD_MS / 1000]), "the wait's only time is the hang guard: %r" % looks

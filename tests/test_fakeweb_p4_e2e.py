@@ -54,7 +54,9 @@ def test_the_journey_succeeds_on_every_step_and_idles_where_stock_does(firefox_b
     """When it fails it saves, under `invpw-evidence/fakeweb-journey-idles-where-stock-does/`, what answers whether the browser sent the
     request a step holds, when the site received and answered it, and what the client heard of it before `networkidle` returned:
     `fakeweb-server-record.jsonl` (the site's own record), `client-request-log.jsonl` (every request event the client heard, with the step),
-    `cells.json` (each step's record with `in_flight_at_idle_end`), `juggler-wire.jsonl`, `juggler-engine-trace/` and `moz-log/` (INPUT_LOG)."""
+    `cells.json` (each step's record with `in_flight_at_idle_end`), `juggler-wire.jsonl`, `juggler-engine-trace/` and `moz-log/` (INPUT_LOG).
+    The page of the tab that step 10 closes has been told so (profile_p4.TAB_CLOSES) and sends the keep-alive POST alone: it is the only page of origin O, so what reaches
+    origin A from a `pagehide` is what it sent."""
     not_idle = json.loads((HERE / "pages.json").read_text(encoding="utf-8"))["journey_p4"]["not_idle_steps"]
     with FailureEvidence("fakeweb-journey-idles-where-stock-does") as evidence:
         origin_a, origin_o, stop = journey_site.start((0, 0))
@@ -72,6 +74,9 @@ def test_the_journey_succeeds_on_every_step_and_idles_where_stock_does(firefox_b
         wrong = ["step %d (%s): %s" % (s["n"], s["name"], "idle, stock holds a request here" if s["idle"] else
                  "not idle, open: %s" % s["open_at_idle_end"]) for s in steps if s["idle"] != (s["n"] not in not_idle)]
         assert not wrong, "networkidle differs from the declared outcome of stock Firefox:\n  " + "\n  ".join(wrong)
+        with stop.state.lock:
+            of_the_closed_tab = [r["path"] for r in stop.state.records if r.get("ev") == "request" and r["site"] == 0 and "t=pagehide" in r["path"]]
+        assert of_the_closed_tab == ["/beacon?t=pagehide&n=2"], "the page of the tab the walk closed sent %s from its pagehide, not the keep-alive POST alone" % of_the_closed_tab
 
 
 def test_the_journey_leaves_every_page_only_once_its_noise_is_done(firefox_binary):

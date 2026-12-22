@@ -395,7 +395,8 @@ def test_a_connection_or_a_name_that_lands_in_another_step_of_the_journey_is_the
 
 def test_the_walk_waits_for_what_a_closed_tab_sends_as_it_leaves_so_the_requests_belong_to_the_step_that_closed_it(monkeypatch):
     """A/A run 44982522362, Windows seed 6: the tab of step 10 is closed by the walk; its two pagehide requests reached the site after the walk had moved to step 11 in 19 launches
-    of 20, and before it in one (n=2 in step 10, n=1 in step 11). In every launch both were sent. The walk now goes on when the site has both."""
+    of 20, and before it in one (n=2 in step 10, n=1 in step 11). The walk now goes on when the site has what the tab sends: the keep-alive POST (n=2) alone, because Firefox may
+    never send the beacon of a tab that closes (run 50968541217; profile_p4.TAB_CLOSES)."""
     import threading
     from types import SimpleNamespace
 
@@ -403,7 +404,7 @@ def test_the_walk_waits_for_what_a_closed_tab_sends_as_it_leaves_so_the_requests
 
     state = journey_site.State()
     monkeypatch.setattr(journey_site, "STATE", state)
-    arrivals = [lambda: state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["1"]}), lambda: state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})]
+    arrivals = [lambda: state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})]
     polls = []
 
     class Looking(threading.Condition):
@@ -458,8 +459,8 @@ def test_the_walk_waits_for_what_a_closed_tab_sends_as_it_leaves_so_the_requests
     assert got is tab
     state.set_step(10)
     cleanup()
-    assert state.step == 10 and [e["n"] for e in state.events if e["id"] == "pagehide"] == ["1", "2"] and {e["step"] for e in state.events} == {10}, "both are in the step that closed the tab"
-    assert len(polls) == 2, "the walk looked until it had both, and no more"
+    assert state.step == 10 and [e["n"] for e in state.events if e["id"] == "pagehide"] == ["2"] and {e["step"] for e in state.events} == {10}, "it is in the step that closed the tab"
+    assert len(polls) == 1, "the walk looked until it had it, and no more"
     # no pagehide page (noise off): the walk does not wait for what will not come
     Tab.url = "http://journey-o.test:1/partner/8?noise=0"
     got, cleanup = journey.s10_blank_tab()

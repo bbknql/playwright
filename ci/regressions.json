@@ -5050,5 +5050,49 @@
   "fix": "oss-invisible/playwright@51eba9ce9e7658c5f757daa3d34963ec614121d5",
   "pr": "oss-invisible/playwright#738",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_a_page_whose_tab_closes_sends_only_what_firefox_carries_out.py::test_the_walk_goes_on_when_the_browser_never_sends_the_beacon_of_the_tab_it_closed",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "step 10 of the fake web journey waited for the beacon a closed tab sends from its pagehide, which Firefox opens through the process of the page and may never send once that process is gone: the walk was red at the hang guard (run 50968541217, Windows)",
+  "fix": "oss-invisible/playwright@76d53eb7a331e64f5c6e0883edf0b5688c59138c",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_a_page_whose_tab_closes_sends_only_what_firefox_carries_out.py::test_a_traced_walk_is_red_neither_for_the_beacon_of_the_tab_it_closed_nor_for_that_of_the_page_that_closes_with_the_context",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the end of a traced walk and the close of its context waited for the beacons of pages whose tab closes, which Firefox may never send",
+  "fix": "oss-invisible/playwright@76d53eb7a331e64f5c6e0883edf0b5688c59138c",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_clock_of_the_launch_starts_with_the_browser_of_the_run_and_not_with_what_the_lab_does_first[ours-on-a-new-profile]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the dual-stack lab read the start of a launch before it made the profile of the run, which on Windows is the work of a retail browser of its own that is then closed: the 30 s that the close of a Firefox takes in a few runs of a thousand (the wait of Glean for its uploader at shutdown) were read as a launch of ours that missed the deadline of the measurement of the exit (launch.deadline of http-525-late, 47.648 s against 7.639 s of retail, run 50977119429, 31.5 s with no question to the DNS of the lab)",
+  "fix": "oss-invisible/playwright@514840b57f80cda5e8b8970863e9a57662c01d50",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_clock_of_the_launch_starts_with_the_browser_of_the_run_and_not_with_what_the_lab_does_first[retail-on-a-new-profile]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the launch of retail, the meter of the load of the machine for launch.deadline, held the browser that prepares its profile: on Windows it read 7.639 s in run 50977119429, over the 7.5 s of the guard, and the first question of the browser of the run came 4.9 s after the start",
+  "fix": "oss-invisible/playwright@514840b57f80cda5e8b8970863e9a57662c01d50",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
  }
 ]

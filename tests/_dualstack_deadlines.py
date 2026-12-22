@@ -17,7 +17,8 @@ THE DEADLINE ``T`` is the default of the parameter ``budget`` of ``invisible_cor
 the proxy. No number of seconds is written here. A core that has no such parameter is a problem of the reference (``CellResult.reference_problems``, text that says so), never a green.
 
 THE METER ``R`` is the same reading of the retail run through the same double, in the same job (``outcome_run``), and only of a retail that launched (a retail that failed is no meter: no comparison and no ``blocked`` here, the row of the outcome says the failure): a launch that takes long on a machine that is loaded takes long for retail too, so ours is compared with it and not with a
-number alone. ``L`` is the launch of ours, ``C`` each opening of a context of ours. The outcomes, in this order:
+number alone. ``L`` is the launch of ours, ``C`` each opening of a context of ours. ``L`` and ``R`` start with the browser of the run (``_dualstack_cells.launch_starts``): the profile that the lab prepares first, on Windows with a retail browser of its
+own that it closes, is the lab's work and is in neither. The outcomes, in this order:
 
 * the launch of ours failed: nothing here (the row of the outcome says it already);
 * ``L`` missing from the record of ours (launch ok): ``launch.deadline ours=unmeasured`` (red); ``R`` missing from the record of retail (launch ok): a problem of the reference (the meter is broken);

@@ -771,6 +771,108 @@ def test_the_seconds_the_launch_took_to_return_are_recorded_whether_it_succeeded
         assert record["launch"]["ok"] is (not fails) and record["launch"]["returned_seconds"] == 3.457, record["launch"]
 
 
+#: The seconds of the fake clock of the tests below: what the lab does before the browser of the run (31.5 s, the silence of run 50977119429: the close of the retail browser that had made the roots of the profile) and the launch of that browser.
+LAB_SECONDS, BROWSER_SECONDS = 31.5, 2.25
+#: Every launch of the lab: the side and what the case adds. A side of ``OPENERS`` with no launch here is red (``test_every_side_of_the_lab_has_a_launch_whose_clock_is_read``).
+LAUNCHES = [
+    pytest.param("retail", {}, id="retail-on-a-new-profile"),
+    pytest.param("retail", {"first_startup": True}, id="retail-with-first-startup"),
+    pytest.param("ours", {}, id="ours-on-a-new-profile"),
+    pytest.param("ours", {"profile_model": "model-dir"}, id="ours-that-comes-back"),
+    pytest.param("ours-remote", {}, id="ours-served"),
+]
+
+
+@pytest.fixture
+def lab_clock(monkeypatch: pytest.MonkeyPatch) -> Dict[str, float]:
+    """A clock that moves only with what the lab does first (``LAB_SECONDS``, whichever function makes the profile of the run) and with the browser of the run (``BROWSER_SECONDS``); no browser anywhere."""
+    import sys
+    import types
+
+    from invisible_playwright._juggler import remote
+
+    clock = {"now": 1700000000.0}
+
+    def lab(*args: Any, **kwargs: Any) -> Path:
+        clock["now"] += LAB_SECONDS
+        return Path("made by the lab")
+
+    class Browser:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> "Browser":
+            clock["now"] += BROWSER_SECONDS
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+        def quit(self, seconds: float = 90.0) -> int:
+            return 0
+
+        def new_page(self, **options: Any) -> object:
+            return object()
+
+        def new_context(self, **options: Any) -> "Browser":
+            return self
+
+        def close(self) -> None:
+            return None
+
+    def launch_server(*args: Any, **kwargs: Any) -> Any:
+        clock["now"] += BROWSER_SECONDS
+        return types.SimpleNamespace(ws_endpoint="ws://unit", close=lambda: None)
+
+    client = contextlib.nullcontext(types.SimpleNamespace(firefox=types.SimpleNamespace(connect=lambda endpoint: Browser())))
+    monkeypatch.setattr(cells, "WALL", lambda: clock["now"])
+    monkeypatch.setattr(cells, "prepare_trust_model", lab)
+    monkeypatch.setattr(cells, "copy_trust_model", lambda model, profile: profile)
+    monkeypatch.setattr(cells, "returning_profile", lab)
+    monkeypatch.setattr(cells, "CellRetailSession", Browser)
+    monkeypatch.setattr(cells, "ours_session", Browser)
+    monkeypatch.setattr(cells, "ours_browser", lambda session, entered, profile: entered)
+    monkeypatch.setattr(remote, "launch_server", launch_server)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", types.SimpleNamespace(sync_playwright=lambda: client))
+    monkeypatch.setattr(cells.retail, "retail_executable", lambda: "firefox")
+    monkeypatch.setattr(cells, "read_default_pref", lambda session, name: {"value": True})
+    monkeypatch.setattr(cells, "read_first_startup", lambda session: {})
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
+    return clock
+
+
+@pytest.mark.parametrize("side, changes", LAUNCHES)
+def test_the_clock_of_the_launch_starts_with_the_browser_of_the_run_and_not_with_what_the_lab_does_first(side, changes, lab_clock, tmp_path):
+    """RED on the code that read the start before the opener: 33.75 s for a browser that took 2.25, and the 31.5 s of the close of another browser were a launch of ours that missed its deadline (launch.deadline of
+    http-525-late, run 50977119429)."""
+    path = cells.phases.start(tmp_path / "unit.out.json")
+    record = cells.new_record(side, "unit")
+    try:
+        cells.run_side(side, parsed(side, ca_bundle="ca.pem", **changes), record)
+    finally:
+        cells.phases.stop()
+    assert lab_clock["now"] == 1700000000.0 + LAB_SECONDS + BROWSER_SECONDS, "the lab made the profile of the run first, then its browser started, once each"
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": BROWSER_SECONDS}, "the seconds of the launch hold what the lab did before the browser: %s" % record["launch"]
+    if "timeline" in record:
+        assert (record["timeline"]["launch_started"], record["timeline"]["launch_returned_seconds"]) == (1700000000.0 + LAB_SECONDS, BROWSER_SECONDS), record["timeline"]
+    assert [line.split(" ", 1)[1] for line in cells.phases.lines(path)] == ["launching", "browser", "closing", "closed"], "the phase file says when the lab had finished: %s" % cells.phases.lines(path)
+
+
+def test_every_side_of_the_lab_has_a_launch_whose_clock_is_read():
+    assert {launch.values[0] for launch in LAUNCHES} == set(cells.OPENERS), "a side of the lab whose launch no test times: its opener must call launch_starts, and LAUNCHES must have it"
+
+
+def test_a_profile_the_lab_could_not_make_is_a_failed_launch_with_the_seconds_it_took(lab_clock, monkeypatch):
+    def broken(*args: Any, **kwargs: Any) -> Path:
+        lab_clock["now"] += LAB_SECONDS
+        raise RuntimeError("the retail browser that imported the roots of ca.pem ended with code 1")
+
+    monkeypatch.setattr(cells, "prepare_trust_model", broken)
+    record = cells.new_record("ours", "unit")
+    cells.run_side("ours", parsed(ca_bundle="ca.pem"), record)
+    assert record["launch"]["ok"] is False and record["launch"]["returned_seconds"] == LAB_SECONDS and "ended with code 1" in record["launch"]["error"]["message"], record["launch"]
+
+
 def test_a_context_that_asks_a_webrtc_gathers_on_its_own_tab_and_its_own_destination_and_the_default_context_does_not():
     home = lab.client("cli46")
     default = FakeTab(lambda url: {"family": 6, "protocol": "h2"})

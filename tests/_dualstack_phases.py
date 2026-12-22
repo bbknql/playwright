@@ -1,6 +1,6 @@
 """Where a dual-stack run is: one flushed line in a small file, written BEFORE each phase starts, so a run that is cut (or whose job is cancelled while it runs) says where it was.
 
-The executor of a run (``_dualstack_cells.py run``) calls :func:`start` with its ``--out`` file and :func:`phase` before each phase (``launching``, ``session``, ``visit <context>/<dest>/<n>``, ``webrtc``,
+The executor of a run (``_dualstack_cells.py run``) calls :func:`start` with its ``--out`` file and :func:`phase` before each phase (``launching``, ``browser``, ``session``, ``visit <context>/<dest>/<n>``, ``webrtc``,
 ``closing``, ``closed``). The file is next to the record of the run in the report folder (``<run>.out.json`` -> ``<run>.phase.txt``): the folder the workflows upload with ``if: always()``, and the parent
 (``test_dualstack_matrix_e2e.execute``) derives the same path from the same ``--out``, so no key is added to the case (``parse_case`` refuses an unknown one). Each line is ``<seconds since start> <phase>``.
 Standard library only: the child and the tests import it without the rest of the lab. A phase that cannot be written is never a failure of the run: it is a diagnosis.
