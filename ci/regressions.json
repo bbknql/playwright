@@ -5204,5 +5204,16 @@
   "fix": "oss-invisible/playwright@78c762ca650005f835829687ea7d6717dc007fab",
   "pr": "oss-invisible/playwright#739",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_oracle.py::test_no_row_of_the_table_names_a_key_the_published_core_can_pin",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "two rows of the table that gives the published set the candidate's machine outlived the publication of the core that can pin their keys, and only the gate of the next candidate would have said it",
+  "fix": "oss-invisible/playwright@3a49afdf00163d1c13727c2f9e5ea7283d694b76",
+  "pr": "oss-invisible/playwright#740",
+  "added": "2026-12-22"
  }
 ]
