@@ -2,10 +2,14 @@
 (``third_party/rust/happy-eyeballs/src/lib.rs``:1180-1256, 1564-1572, 1955-2000). On a slow runner the lab's answers miss them and a cell is red for no fault of the browser: ``udp-443-socks5`` (run 51102177148, the AAAA
 23 ms after the A) and ``held-aaaa-cli46`` (run 51112890183: retail's IPv4 attempt was still open when the AAAA arrived 70 ms after it began, so IPv6 started at once and won). Every run of the matrix is given both clocks
 long, ours and retail alike, unless it keeps one and says why (``_dualstack_matrix.clock_choice``)."""
+import pytest
+
 import _dualstack_latency as latency
 import _dualstack_matrix as m
 from _dualstack_heorder import HELD_AAAA, HTTPS_TYPE
 from test_dualstack_matrix_verdict import fake_ports
+
+pytestmark = pytest.mark.unit
 
 CLOCKS = {m.RESOLUTION_DELAY_PREF, m.ATTEMPT_DELAY_PREF}
 

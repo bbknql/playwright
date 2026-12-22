@@ -5336,5 +5336,16 @@
   "fix": "oss-invisible/playwright@053cdbf054f1c720e4ebe3385b21d0ba6f12606c",
   "pr": "oss-invisible/playwright#745",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_every_dualstack_run_has_the_two_clocks_of_happy_eyeballs_chosen_in_one_place.py::test_the_case_of_ours_and_of_retail_carries_the_clocks_into_the_prefs_the_browser_is_given",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the dual-stack lab left the 25 ms wait for the preferred address and the 50 ms delay before the next attempt to the speed of the machine: a slow runner connected retail over the other family and the matrix was red (jobs 157801749894 and 157838981496)",
+  "fix": "oss-invisible/playwright@71a035c23ba8c6afd2bfacccdab8de0347a9bc2a",
+  "pr": "oss-invisible/playwright#746",
+  "added": "2026-12-22"
  }
 ]
