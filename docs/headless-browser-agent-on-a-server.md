@@ -136,7 +136,7 @@ docker run --rm -v engine-cache:/engines your-agent-image
 there is no display to set up and no `xvfb-run`, but the machine needs the packages the
 image installs above: `xvfb libgtk-3-0t64 libasound2t64` (Debian 13, Ubuntu 24.04 and later; on Debian 12 and Ubuntu 22.04:
 `xvfb libgtk-3-0 libasound2`).
- If you are weighing a function-as-a-service target instead of a
+If you are weighing a function-as-a-service target instead of a
 container, the download-and-unpack weight is the deciding factor, and
 [whether invisible_playwright fits serverless](can-you-run-invisible-playwright-serverless.md)
 walks through where it does and does not.
