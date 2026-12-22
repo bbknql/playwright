@@ -559,7 +559,7 @@ def test_step_10_closes_the_partner_tab_only_once_its_noise_is_done(monkeypatch)
 
         def close(self):
             super().close()         # the request of its pagehide, the keep-alive POST, reaches the site: the walk then waits for it on the site's events
-            state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})
+            state.record(0, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})  # the partner page is on O: its pagehide sends to the site, A
 
     tab = Tab(log, O + "/partner/8")
 
@@ -658,11 +658,11 @@ def test_every_action_is_pinned_to_a_commit():
 def test_the_workflow_runs_stock_and_ours_and_never_reruns_or_forgives():
     assert "--no-stock" not in WORKFLOW and "rerun" not in WORKFLOW.lower() and "continue-on-error" not in WORKFLOW
     assert "|| true" not in WORKFLOW and "|| echo" not in WORKFLOW
-    assert "fetch | tail -1" in WORKFLOW                      # the published engine, as e2e.yml
+    assert "uses: ./.github/actions/engine" in WORKFLOW       # the engine of the round (the candidate's on a line, the published one otherwise), as e2e.yml
     assert "gh run download" not in WORKFLOW                 # no engine of a named run: the candidate runs the entry itself
     # the lab database and the security state are made by the repository before the first launch (the scripts launch the core as the tests do)
     first_run = WORKFLOW.index("      - name: Profile P2")
-    assert WORKFLOW.index("scripts/ci_lab_geoip.py build") < first_run and WORKFLOW.index("scripts/ci_lab_security_state.py set") < WORKFLOW.index("fetch | tail -1")
+    assert WORKFLOW.index("scripts/ci_lab_geoip.py build") < first_run and WORKFLOW.index("scripts/ci_lab_security_state.py set") < WORKFLOW.index("uses: ./.github/actions/engine")
 
 
 def test_the_workflow_starts_on_the_fake_web_files_of_a_pull_request_and_of_main_and_by_hand():

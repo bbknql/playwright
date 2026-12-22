@@ -175,8 +175,8 @@ def test_a_row_of_a_part_that_holds_a_root_test_is_refused():
 
 
 def test_the_rows_of_the_parts_are_the_matrix_of_the_job():
-    assert sorted(_rows()) == ["1", "2", "3"] and _matrix_parts(WORKFLOW.read_text(encoding="utf-8")) == ["1", "2", "3"]
-    text = WORKFLOW.read_text(encoding="utf-8").replace("        part: [1, 2, 3]\n", "        part: [1, 2]\n", 1)
+    assert sorted(_rows()) == ["1", "2", "3", "4", "5", "6"] and _matrix_parts(WORKFLOW.read_text(encoding="utf-8")) == ["1", "2", "3", "4", "5", "6"]
+    text = WORKFLOW.read_text(encoding="utf-8").replace("        part: [1, 2, 3, 4, 5, 6]\n", "        part: [1, 2]\n", 1)
     assert any("is not the rows" in p for p in problems(text, _suite()))
 
 
@@ -194,7 +194,7 @@ def test_a_root_step_in_every_part_or_in_a_part_that_does_not_exist_is_refused()
     assert part in _matrix_parts(text)
     everywhere = text.replace(root, root.replace("matrix.part == %s && " % part, "", 1))
     assert any("not held to one part" in p for p in problems(everywhere, _suite()))
-    nowhere = text.replace(root, root.replace("matrix.part == %s" % part, "matrix.part == 4", 1))
+    nowhere = text.replace(root, root.replace("matrix.part == %s" % part, "matrix.part == 7", 1))
     assert any("not held to one part" in p for p in problems(nowhere, _suite()))
 
 

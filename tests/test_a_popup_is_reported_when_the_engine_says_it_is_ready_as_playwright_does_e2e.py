@@ -21,6 +21,7 @@ import pytest
 
 from _evidence_on_failure import WIRE_LIMIT, FailureEvidence
 from _servers import LocalServer
+from _waits import wait_until
 
 pytestmark = pytest.mark.e2e
 
@@ -44,6 +45,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _get(self, rec):
         path, _, query = self.path.partition("?")
+        if path == "/never":
+            self.server.never.wait()       # released when the fixture closes the site: no answer while the test runs
+            return
         if path == "/nocontent":
             self.send_response(204)
             self.send_header("Content-Length", "0")
@@ -62,6 +66,7 @@ class _Handler(BaseHTTPRequestHandler):
                     b"<button id=open1500 onclick=\"window.open('/slow?ms=1500','_blank')\">open</button>"
                     b"<a id=link1500 href='/slow?ms=1500' target=_blank>link</a>"
                     b"<button id=open25000 onclick=\"window.open('/slow?ms=25000','_blank')\">open</button>"
+                    b"<button id=opennever onclick=\"window.open('/never','_blank')\">open</button>"
                     b"</body></html>")
         try:
             self.send_response(200)
@@ -80,10 +85,12 @@ class _Handler(BaseHTTPRequestHandler):
 def site_server():
     srv = LocalServer(("127.0.0.1", 0), _Handler)
     srv.records, srv.records_lock = [], threading.Lock()
+    srv.never = threading.Event()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         yield srv
     finally:
+        srv.never.set()
         srv.shutdown()
         srv.server_close()
 
@@ -154,6 +161,27 @@ def test_a_slow_popup_is_reported_with_the_address_of_its_destination(firefox_bi
             page.click(opener)
         assert info.value.url == site + "slow?ms=1500", "the popup was reported with %r" % info.value.url
         info.value.close()
+
+    _drive(mode, firefox_binary, body)
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_popup_still_waiting_when_its_context_closes_gives_no_popup_event(firefox_binary, site, site_server, mode):
+    """Playwright announces no page that was still waiting for its first answer when its context closes
+    (`Page._markInitialized`: an error on a context that is closing or closed is not reported)."""
+    def body(ctx, page):
+        page.goto(site, wait_until="load", timeout=30000)
+        seen = []
+        ctx.on("page", lambda p: seen.append(p))
+        page.click("#opennever")
+
+        def asked():
+            with site_server.records_lock:
+                return any(r["path"] == "/never" for r in site_server.records)
+
+        assert wait_until(asked, 30, lambda: page.wait_for_timeout(50)), "blocked: the popup never asked for its destination"
+        ctx.close()
+        assert not seen, "a popup of a closing context was reported"
 
     _drive(mode, firefox_binary, body)
 

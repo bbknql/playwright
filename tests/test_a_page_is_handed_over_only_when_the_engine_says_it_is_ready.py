@@ -41,6 +41,8 @@ class LateReadyJuggler(ScriptedJuggler):
         self.held = {}
         self.released = set()
         self.queued = []
+        # what the engine says before it answers the removal of a context (the real one detaches the targets first)
+        self.on_remove_context = None
 
     def dispatch_event(self, method, params, session=None):
         if method == "Page.ready" and session not in self.released:
@@ -55,6 +57,8 @@ class LateReadyJuggler(ScriptedJuggler):
             for event, event_params, event_session in queued:
                 super().dispatch_event(event, event_params, event_session)
             return {}
+        if method == "Browser.removeBrowserContext" and self.on_remove_context is not None:
+            self.on_remove_context()
         return super().send(method, params, session, timeout)
 
     def say_ready(self, session):
@@ -274,6 +278,103 @@ def test_a_popup_that_never_gets_its_ready_ends_with_its_context_and_says_nothin
         time.sleep(0.2)
     assert not announced, "a popup of a closed context was announced"
     assert not [w for w in caught if "adoption" in str(w.message)], [str(w.message) for w in caught]
+
+
+def _a_popup_waiting_for_its_ready(browser):
+    """A context with its opener, and a popup whose page is built and whose ready has not come."""
+    server, conn = browser.server, browser.conn
+    context = _new_context(browser)
+    conn.released = {"s1"}
+    server.handle({"guid": context.guid, "method": "newPage", "params": {"pageNumber": 1}})
+    opener_target = next(iter(conn.sessions))
+    announced = []
+    original = context.emit
+
+    def spy(event, params=None):
+        if event == "page":
+            announced.append(event)
+        return original(event, params)
+
+    context.emit = spy
+    target, session = conn.popup_born(opener_target, context.context_id, 1)
+    assert wait_until(lambda: any(a.state == "waiting" for a in list(browser._adoptions.values())), 30,
+                      lambda: time.sleep(0.01)), "the popup is not waiting"
+    return context, target, session, announced
+
+
+def _detach(conn, target, session):
+    del conn.sessions[target]
+    conn.dispatch_event("Browser.detachedFromTarget", {"sessionId": session, "targetId": target}, None)
+
+
+def test_a_popup_detached_by_the_close_of_its_context_is_not_announced(late_browser):
+    """The close detaches the targets before it answers: the adoption reads its wake before the context is disposed."""
+    server, conn = late_browser.server, late_browser.conn
+    context, target, session, announced = _a_popup_waiting_for_its_ready(late_browser)
+    finished = []
+
+    def the_engine_detaches_and_the_adoption_ends_before_the_answer():
+        _detach(conn, target, session)
+        finished.append(wait_until(lambda: not late_browser._adoptions, 30, lambda: time.sleep(0.01)))
+
+    conn.on_remove_context = the_engine_detaches_and_the_adoption_ends_before_the_answer
+    server.handle({"guid": context.guid, "method": "close", "params": {}})
+    assert finished == [True], "blocked: the adoption did not end while the context was closing"
+    assert not announced, "a popup of a closing context was announced"
+
+
+def _hold_the_wake_of_the_popup(monkeypatch):
+    """The adoption of a popup does not read its wake until the returned event is set."""
+    from invisible_playwright._juggler.server import PageDispatcher
+    release = threading.Event()
+    original = PageDispatcher.wait_until_ready
+
+    def held(self, timeout=20.0):
+        try:
+            return original(self, timeout)
+        finally:
+            if timeout is None:
+                release.wait(30)
+
+    monkeypatch.setattr(PageDispatcher, "wait_until_ready", held)
+    return release
+
+
+def test_a_second_close_does_not_turn_a_target_of_the_first_into_one_that_went_by_itself(late_browser, monkeypatch):
+    """The served browser closes a context a second time while the first close still waits for the engine."""
+    release = _hold_the_wake_of_the_popup(monkeypatch)
+    server, conn = late_browser.server, late_browser.conn
+    context, target, session, announced = _a_popup_waiting_for_its_ready(late_browser)
+    finished = []
+
+    def the_engine_detaches_and_a_second_close_comes():
+        _detach(conn, target, session)
+        late_browser.begin_closing(context)
+        release.set()
+        finished.append(wait_until(lambda: not late_browser._adoptions, 30, lambda: time.sleep(0.01)))
+
+    conn.on_remove_context = the_engine_detaches_and_a_second_close_comes
+    server.handle({"guid": context.guid, "method": "close", "params": {}})
+    assert finished == [True], "blocked: the adoption did not end while the context was closing"
+    assert not announced, "a popup of a closing context was announced after a second close"
+
+
+def test_a_popup_gone_before_its_context_closes_is_announced(late_browser, monkeypatch):
+    """A target that went away by itself is announced even when the close starts before the adoption reads its wake."""
+    closing = _hold_the_wake_of_the_popup(monkeypatch)
+    server, conn = late_browser.server, late_browser.conn
+    context, target, session, announced = _a_popup_waiting_for_its_ready(late_browser)
+    finished = []
+
+    def the_adoption_reads_its_wake_during_the_close():
+        closing.set()
+        finished.append(wait_until(lambda: not late_browser._adoptions, 30, lambda: time.sleep(0.01)))
+
+    conn.on_remove_context = the_adoption_reads_its_wake_during_the_close
+    _detach(conn, target, session)
+    server.handle({"guid": context.guid, "method": "close", "params": {}})
+    assert finished == [True], "blocked: the adoption did not end while the context was closing"
+    assert announced == ["page"], "a popup that went away by itself before the close was not announced: %r" % (announced,)
 
 
 def test_a_popup_is_announced_with_the_address_of_the_commit_that_came_with_its_ready(late_browser):

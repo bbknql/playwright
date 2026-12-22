@@ -39,6 +39,7 @@ import sys
 import tempfile
 import secrets
 import threading
+from urllib.parse import urlsplit
 import collections
 import time
 import warnings
@@ -2814,6 +2815,35 @@ def _shared_details(details: Any) -> Any:
     return shared
 
 
+def _decoded_length(data: Optional[str]) -> int:
+    """How many bytes a padded base64 string holds, without decoding it (a
+    POST body is up to 10 MB)."""
+    return len(data) * 3 // 4 - data[-2:].count("=") if data else 0
+
+
+#: Guards the end of every request against whoever starts to wait for it.
+_REQUEST_END_LOCK = threading.Lock()
+
+
+def _one_per_cookie(headers: List[Dict]) -> List[Dict]:
+    """The response's headers with one entry for each ``Set-Cookie`` line.
+
+    Gecko hands all of them over as one value, joined by ``\\n``. Playwright
+    documents that ``Set-Cookie`` appears as many times in the array, and as one
+    entry ``sizes()`` missed the bytes of the other names. No other header is
+    split on ``,`` as Playwright's ``parseMultivalueHeaders`` does: the comma is
+    part of the value (``Date``), and splitting counts bytes that were never on
+    the wire."""
+    out: List[Dict] = []
+    for header in headers:
+        if header["name"].lower() != "set-cookie":
+            out.append(header)
+            continue
+        out.extend({"name": header["name"], "value": value.strip()}
+                   for value in header["value"].split("\n"))
+    return out
+
+
 class RequestDispatcher(Dispatcher):
     TYPE = "Request"
     METHODS = {
@@ -2821,6 +2851,12 @@ class RequestDispatcher(Dispatcher):
         "rawRequestHeaders": "op_raw_request_headers",
         "failure": "op_failure",
     }
+
+    #: Finished, failed or disposed: nothing more will be heard of it. On the
+    #: class until then, and the event only once somebody waits, so that a
+    #: request weighs nothing more for it.
+    ended = False
+    _end_event: Optional[threading.Event] = None
 
     def __init__(self, server, page: "PageDispatcher", params: Dict) -> None:
         self.page = page
@@ -2832,11 +2868,14 @@ class RequestDispatcher(Dispatcher):
         #: heuristic - which is what makes `PageDispatcher.navigation_response`
         #: able to answer `goto` with the response of the document it loaded.
         self.navigation_id = params.get("navigationId")
-        #: Where the request went: the URL it was sent with, until a route
-        #: sends it on somewhere else (`continued_at`). Its response is that
-        #: URL's, as Playwright's server has it.
+        #: What went out: the URL, method, headers and body it was made with,
+        #: until a route sends it on with others (`overridden`).
         self.url = params.get("url") or ""
         self._headers = _pack_headers(_headers_array(params.get("headers")))
+        #: Kept for `sizes()`: the initializer lets the body go once the
+        #: client is told about the request.
+        self.method = params.get("method") or "GET"
+        self.post_data_size = _decoded_length(params.get("postData"))
         self.response: Optional["ResponseDispatcher"] = None
         #: Filled by `Network.requestFailed`. ⛔ None until it fails: an
         #: empty string would say "failed for no reason", which is a different
@@ -2845,7 +2884,7 @@ class RequestDispatcher(Dispatcher):
         frame_id = params.get("frameId") or page.frame.frame_id
         super().__init__(server, page, {
             "url": self.url,
-            "method": params.get("method") or "GET",
+            "method": self.method,
             "headers": _unpack_headers(self._headers),
             # ⛔ OMITTED WHEN ABSENT, never sent as null. The client reads
             # `initializer.get("postData")` and base64-decodes anything that is
@@ -2884,21 +2923,62 @@ class RequestDispatcher(Dispatcher):
     def released(self) -> None:
         self._headers = ()
         self.response = None
+        self.end()
 
-    def continued_at(self, url: str) -> None:
-        """A route sent this request on to `url`.
+    def end(self) -> None:
+        with _REQUEST_END_LOCK:
+            self.ended = True
+            event = self._end_event
+        if event is not None:
+            event.set()
+
+    def wait_end(self, timeout: Optional[float] = None) -> None:
+        """Return once the request has finished or failed, or nothing can say
+        so any more (it was disposed, with its page or by the collector, or
+        the connection ended), or `timeout` seconds have passed."""
+        with _REQUEST_END_LOCK:
+            if self.ended:
+                return
+            if self._end_event is None:
+                self._end_event = threading.Event()
+            event = self._end_event
+
+        def connection_ended() -> None:      # one per waiter: the listeners are a set
+            event.set()
+
+        conn = self.page.conn
+        conn.add_close_listener(connection_ended)
+        try:
+            event.wait(timeout)
+        finally:
+            conn.remove_close_listener(connection_ended)
+
+    def overridden(self, params: Dict) -> None:
+        """A route sends this request on with the overrides in `params`: from
+        here on they are the request's, as in Playwright's server
+        (`_applyOverrides`), for `all_headers()` and `sizes()`.
 
         ⛔ THE ENGINE SAYS NOTHING OF IT: it applies a route's URL as an
         internal redirect, as upstream's does, so this is the one place that
-        knows. Two things follow from it, and both are told here: the
-        response is `url`'s (Playwright's server answers `response.url` with
-        the overridden URL), and a navigation's document went to `url`, which
-        is where the lifecycle judges its commit. Until this, a
-        `route.fallback(url=...)` on a navigation made `goto` refuse the page
-        the route had sent it to (B326)."""
-        self.url = url
-        if self.navigation_id:
-            self.page.lifecycle.went_to(self.navigation_id, url)
+        knows. The response is the new URL's, and a navigation's document
+        went there, which is where the lifecycle judges its commit (B326)."""
+        if params.get("method"):
+            self.method = params["method"]
+        if params.get("postData") is not None:
+            self.post_data_size = _decoded_length(params["postData"])
+        if params.get("headers") is not None:
+            headers = _headers_array(params["headers"])
+            #: The engine does not take these two off a request whose route
+            #: leaves them out (`clearRequestHeaders`): they still go.
+            named = {h["name"].lower() for h in headers}
+            headers += [h for h in self.raw_headers
+                        if h["name"].lower() in ("host", "cookie")
+                        and h["name"].lower() not in named]
+            self._headers = _pack_headers(headers)
+        if params.get("url"):
+            self.url = params["url"]
+            if self.navigation_id:
+                self.page.lifecycle.went_to(self.navigation_id, self.url)
 
     def op_response(self, params: Dict) -> Any:
         return {"response": self.response.channel if self.response else None}
@@ -2928,8 +3008,13 @@ class ResponseDispatcher(Dispatcher):
     def __init__(self, server, request: RequestDispatcher,
                  params: Dict) -> None:
         self.request = request
-        self._headers = _pack_headers(_headers_array(params.get("headers")))
+        self._headers = _pack_headers(
+            _one_per_cookie(_headers_array(params.get("headers"))))
         self.protocol_version = params.get("protocolVersion") or ""
+        self.status_text = params.get("statusText") or ""
+        #: The body as the engine measured it, from `Network.requestFinished`;
+        #: None until then, and for a request that failed.
+        self.encoded_body_size: Optional[int] = None
         self._remote = (sys.intern(params.get("remoteIPAddress") or ""),
                         params.get("remotePort") or 0)
         # The certificate the engine read off the channel, or None for a
@@ -3000,16 +3085,11 @@ class ResponseDispatcher(Dispatcher):
         # the JSON and the script came back and the document answered
         # `Request "17" is not found`.
         #
-        # `_requests` holds exactly the requests still in flight - the page's
-        # own handler pops them on `requestFinished` and on `requestFailed` -
-        # so waiting on it asks the question this method actually means. The
-        # deadline is short and its expiry is not fatal: the send below runs
-        # anyway, and a genuine absence still surfaces as the engine's error
-        # rather than as a hang.
-        deadline = time.monotonic() + 10.0
+        # The deadline is short and its expiry is not fatal: the send below
+        # runs anyway, and a genuine absence still surfaces as the engine's
+        # error rather than as a hang.
+        self.request.wait_end(10.0)
         rid = self.request.request_id
-        while rid in getattr(page, "_requests", {}) and time.monotonic() < deadline:
-            time.sleep(0.02)
 
         # ⛔ `page.send`, NOT `page.conn.send`: the command lives on
         # PageHandler, so it is scoped to a SESSION. Sent without one the
@@ -3057,8 +3137,52 @@ class ResponseDispatcher(Dispatcher):
         return {"value": self.remote if self.remote["ipAddress"] else None}
 
     def op_sizes(self, params: Dict) -> Any:
-        return {"sizes": {"requestBodySize": 0, "requestHeadersSize": 0,
-                          "responseBodySize": 0, "responseHeadersSize": 0}}
+        """⛔ THIS ANSWERED FOUR ZEROS, which a caller reading a bandwidth or
+        a cost budget cannot tell from an empty exchange (#387).
+
+        As Playwright's server, it answers once the request has finished or
+        failed: before that nobody has the size of the body, and
+        Content-Length or 0 would be a number made up. The wait is on a
+        thread of its own (`Deferred`)."""
+        if self.request.ended:
+            return self._sizes()
+
+        def at_the_end() -> Any:
+            self.request.wait_end()
+            return self._sizes()
+
+        return self.server.later(at_the_end)
+
+    def _sizes(self) -> Dict:
+        """The four fields of the protocol. Firefox does not count header
+        bytes, so they are computed with Playwright's arithmetic
+        (`network.ts`): the request line is 4 bytes of separators plus the
+        method, the URL pathname and 8 for the HTTP version; every header
+        adds `len(name) + len(value) + 4`; the response line adds 8 for the
+        version, 3 for the status code, the status text and a closing 2.
+        The body is what the engine measured; a request that failed has no
+        measure, and its body is Content-Length, or 0."""
+        request = self.request
+        request_headers_size = (
+            4 + len(request.method) + len(urlsplit(request.url).path or "/") + 8
+            + sum(len(name) + len(value) + 4 for name, value in request._headers))
+        response_headers_size = (
+            4 + 8 + 3 + len(self.status_text)
+            + sum(len(name) + len(value) + 4 for name, value in self._headers) + 2)
+        body_size = self.encoded_body_size
+        if body_size is None:
+            length = next((value for name, value in self._headers
+                           if name.lower() == "content-length"), "")
+            body_size = int(length) if length.isascii() and length.isdigit() else 0
+        # Looked at after the reading: a page that closed meanwhile has let
+        # the headers go, and a connection that ended leaves no end.
+        if request.disposed or not request.ended:
+            raise juggler.TargetClosedError(
+                "Target page, context or browser has been closed")
+        return {"sizes": {"requestBodySize": request.post_data_size,
+                          "requestHeadersSize": request_headers_size,
+                          "responseBodySize": body_size,
+                          "responseHeadersSize": response_headers_size}}
 
 
 class RouteDispatcher(Dispatcher):
@@ -3143,8 +3267,7 @@ class RouteDispatcher(Dispatcher):
         })
         # Before the command, not after: the document may commit before its
         # reply is read, and the lifecycle judges the commit by this.
-        if params.get("url"):
-            self.request.continued_at(params["url"])
+        self.request.overridden(params)
         return self._send("Network.resumeInterceptedRequest", payload)
 
     def op_fulfill(self, params: Dict) -> Any:
@@ -3184,13 +3307,13 @@ class _Adoption:
 
     ⛔ THE INVARIANT, which `test_every_order_of_the_events_of_a_popup_gives_one_page_event` proves over EVERY order of attach, frame,
     commit, ready, detach and of the adoption's own steps: a target that was attached and is not a page a caller asked for gives the client
-    EXACTLY ONE `page` event, at its ready or at its disappearance (and its close right after, if it disappeared), unless its context closed
-    first. The adoption never decides alone that a target is lost: every wait it makes looks at `gone`, every command it sends that finds
+    EXACTLY ONE `page` event, at its ready or at its disappearance (and its close right after, if it disappeared), unless its context began to
+    close first. The adoption never decides alone that a target is lost: every wait it makes looks at `gone`, every command it sends that finds
     the session gone ends in the same place as a detach. This replaces four patches of the same race (a detach before the ready, during
     the build, between the build and the wait, and a command answered 'cannot find session').
     """
 
-    __slots__ = ("target_id", "opener", "context_id", "requested", "state", "gone", "page", "session", "trace", "t0", "downloads")
+    __slots__ = ("target_id", "opener", "context_id", "requested", "state", "gone", "gone_before_close", "page", "session", "trace", "t0", "downloads")
 
     #: What the engine says about a target that the trace keeps (the events of its page's birth and of its disappearance).
     TRACED = ("Page.frameAttached", "Page.navigationStarted", "Page.navigationCommitted", "Page.navigationAborted",
@@ -3214,6 +3337,7 @@ class _Adoption:
         self.requested: Optional[bool] = None
         self.state = "attached"
         self.gone = False
+        self.gone_before_close = False
         self.page: Optional["PageDispatcher"] = None
 
     def note(self, what: str) -> None:
@@ -4236,6 +4360,8 @@ class PageDispatcher(Dispatcher):
                 if request.response is not None:
                     request.response.protocol_version = (
                         params.get("protocolVersion") or "")
+                    request.response.encoded_body_size = params.get("encodedBodySize")
+                request.end()
                 self.context.emit("requestFinished", {
                     "request": request.channel,
                     "response": request.response.channel
@@ -4247,6 +4373,7 @@ class PageDispatcher(Dispatcher):
             request = self._requests.pop(params.get("requestId"), None)
             if request is not None and not request.disposed:
                 request.failure = params.get("errorCode") or "failed"
+                request.end()
                 self.context.emit("requestFailed", {
                     "request": request.channel,
                     # ⛔ NOT OPTIONAL. `_browser_context.py` reads it with
@@ -5536,6 +5663,9 @@ class BrowserContextDispatcher(Dispatcher):
         #: cookies and storage are the profile's. It is what a persistent
         #: launch hands back; every other context is a Juggler container.
         self.context_id = context_id
+        #: ⛔ Set by `begin_closing`, the FIRST step of `op_close`, and never cleared: `disposed` comes at the END of the close, and in between the
+        #: engine takes the targets away, so whoever asked `disposed` read a tab of a closing context as a tab that went away by itself.
+        self.closing = False
         # ⛔ THE THREE CHILDREN COME FIRST. `_browser_context.py` resolves all
         # of them with `from_channel` inside its constructor, so a context whose
         # initializer names one that does not exist yet raises before any page.
@@ -5618,6 +5748,11 @@ class BrowserContextDispatcher(Dispatcher):
             self._browser_send("Browser.addBinding", {"name": native, "script": _bindings.remove_script(native, name)})
         handle = DisposableDispatcher(self.server, self, undo)
         return {"disposable": handle.channel}
+
+    @property
+    def closing_or_closed(self) -> bool:
+        """Playwright's `isClosingOrClosed()`: a target lost from this point on is lost with its context."""
+        return self.closing or self.disposed
 
     def released(self) -> None:
         """⛔ THE BROWSER'S LIST LET GO TOO. Every way a context ends passes
@@ -5941,6 +6076,8 @@ class BrowserContextDispatcher(Dispatcher):
         return {"cookies": result.get("cookies") or [], "origins": []}
 
     def op_close(self, params: Dict) -> Any:
+        # ⛔ BEFORE ANYTHING TELLS THE ENGINE: the targets it takes away are seen by the adoption threads while the command is still unanswered.
+        self.browser.begin_closing(self)
         if self.context_id is None:
             # ⛔ THE DEFAULT CONTEXT IS NEVER REMOVED, and closing it closes
             # the browser: that is what upstream does for a persistent context,
@@ -6650,7 +6787,7 @@ class BrowserDispatcher(Dispatcher):
                 # reports no such page either (`_markInitialized`: an error with the context closing is not reported): a popup is
                 # dropped in silence, a page a caller asked for (`newPage`) fails that call with the same error. No warning, no
                 # `handler_errors`.
-                if context is not None and not context.disposed:
+                if context is not None and not context.closing_or_closed:
                     raise
                 self._dropped_with_its_context(adoption, target_id, closed if requested else None)
                 try:
@@ -6669,8 +6806,8 @@ class BrowserDispatcher(Dispatcher):
                 # Gone before it was ready (a download's empty tab, a popup the site closed at once): announced and closed right
                 # after, as Playwright's is.
                 gone = True
-            if gone and not requested and context.disposed:
-                # Its context closed while it waited for a ready that never came: it was never announced and is not now.
+            if gone and not requested and (context.disposed or (context.closing and not adoption.gone_before_close)):
+                # Its context began to close while it waited for a ready that never came: it was never announced and is not now.
                 page.announce_closed()
                 self._dropped_with_its_context(adoption, target_id)
                 return
@@ -6771,6 +6908,18 @@ class BrowserDispatcher(Dispatcher):
                         "engine answered Browser.newPage but never emitted "
                         "Browser.attachedToTarget for it" % (target_id, timeout))
                 self._pages_ready.wait(left)
+
+    def begin_closing(self, context: "BrowserContextDispatcher") -> None:
+        """A context starts to close. Under `_targets_lock`, as `gone` is set: every `gone` that comes from the close is read after this.
+        A target the engine had ALREADY taken away went by itself and is still announced (`_Adoption.gone_before_close`). Only the first
+        call looks: a second close that comes while the first waits for the engine would mark as gone by themselves the targets of the first."""
+        with self._targets_lock:
+            if context.closing:
+                return
+            context.closing = True
+            for a in self._adoptions.values():
+                if a.context_id == context.context_id and a.gone:
+                    a.gone_before_close = True
 
     def end_waits_of(self, context: "BrowserContextDispatcher") -> None:
         """A context is closing: every target of it still on its way to the client is taken away (`gone`, in whichever state it is) and

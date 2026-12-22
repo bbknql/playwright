@@ -124,12 +124,12 @@ jobs:
       packages: xvfb strace gdb elfutils iproute2 nftables libnss3-tools
       playwright_wrapper_ref: ${{ github.sha }}
 
-  # THE e2e ON LINUX, IN THREE PARTS. One job ran the whole Linux e2e in 24.6 minutes on a normal runner and 35.7 on a slow one (the same tests, every
-  # one slower by the same 1.44x), close to the 40-minute ceiling. The files of each part are the rows `wrapper.e2e.suite.linux.1` to `.3` of
-  # ci/required-suites.json, the same partition the gate of the candidate runs on the engine under test (tests/test_the_e2e_suite_is_accounted_for.py
+  # THE e2e ON LINUX, IN PARTS. One job ran the whole Linux e2e in 24.6 minutes on a normal runner and 35.7 on a slow one (the same tests, every
+  # one slower by the same 1.44x), close to the 40-minute ceiling. The files of each part are the rows `wrapper.e2e.suite.linux.1` to `.6` of
+  # ci/required-suites.json, written by scripts/plan_e2e_parts.py from the measured seconds, the same partition the gate of the candidate runs on the engine under test (tests/test_the_e2e_suite_is_accounted_for.py
   # holds it whole), read the way the Windows parts read theirs. The rows leave out by name the tests of `wrapper.e2e.udp.exit` (root) and
-  # `wrapper.e2e.udp.sandbox` (user namespaces): part 1, the lightest by the test time of the junit of run 45064266867, runs them in their own steps
-  # after its run, and no other part does. The job `e2e (linux, xvfb)` below waits for the three parts and is the one check the release and the
+  # `wrapper.e2e.udp.sandbox` (user namespaces): part 1 runs them in their own steps
+  # after its run, and no other part does. The job `e2e (linux, xvfb)` below waits for every part and is the one check the release and the
   # branch protection read.
   e2e-linux:
     name: e2e (linux, part ${{ matrix.part }})
@@ -144,7 +144,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: { fetch-depth: 1 }
@@ -403,13 +403,13 @@ jobs:
           TRAP_NODES: >-
             tests/test_a_turn_name_over_tcp_goes_through_the_proxy_of_the_context_e2e.py::test_a_turn_server_named_over_tcp_is_resolved_by_the_doh_through_the_proxy_of_the_context
             tests/test_nothing_leaves_but_the_proxy_e2e.py::test_a_kind_of_page_work_leaves_only_through_the_proxy_of_its_context
-            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_a_beacon_sent_as_a_context_closes_resolves_through_its_proxy
-            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_a_peerconnection_of_a_torn_down_window_leaves_only_through_the_proxy
             tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_a_probe_of_a_context_leaves_only_through_its_proxy
-            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_the_native_sink_hears_a_native_lookup
-            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_the_ocsp_request_of_a_trusted_page_leaves_only_through_the_proxy
-            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_the_same_peerconnection_of_an_attached_iframe_leaves_only_through_the_proxy
-            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_two_contexts_each_resolve_their_turn_name_through_their_own_proxy
+            tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_a_beacon_sent_as_a_context_closes_resolves_through_its_proxy
+            tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_a_peerconnection_of_a_torn_down_window_leaves_only_through_the_proxy
+            tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_the_native_sink_hears_a_native_lookup
+            tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_the_ocsp_request_of_a_trusted_page_leaves_only_through_the_proxy
+            tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_the_same_peerconnection_of_an_attached_iframe_leaves_only_through_the_proxy
+            tests/test_nothing_of_a_context_leaves_the_windows_and_the_ocsp_e2e.py::test_two_contexts_each_resolve_their_turn_name_through_their_own_proxy
           TRAP_TESTS: "51"
         run: |
           sudo rm -rf /opt/ff
@@ -632,9 +632,9 @@ jobs:
 
   # THE SAME e2e ON WINDOWS (Federico, 12/11: every test of the product runs on Linux AND Windows; where Windows behaves
   # differently the test adapts to the system). Before this, 562 of the 808 e2e had never run on Windows in any round. The census
-  # of 12/11 (run 43307193708) took ~50 minutes in one job, so the files are split in four parts: the rows `wrapper.e2e.suite.windows.1`
-  # to `.4` of ci/required-suites.json, balanced on the test times measured on Windows (a split that does not move when a file is added
-  # elsewhere: a new file is added by hand to a row). Left out of the rows, by name, are the suites ci/required-suites.json declares
+  # of 12/11 (run 43307193708) took ~50 minutes in one job, so the files are split in parts: the rows `wrapper.e2e.suite.windows.1`
+  # to `.6` of ci/required-suites.json, written by scripts/plan_e2e_parts.py from the seconds measured on each system (a new file is added by
+  # hand to a row until the next measure). Left out of the rows, by name, are the suites ci/required-suites.json declares
   # `linux_only` (the reason is on the row) and the tests that skip on Windows; tests/test_the_e2e_suite_is_accounted_for.py holds the
   # partition whole and tests/test_every_suite_runs_on_linux_and_windows.py holds both systems together.
   e2e-windows:
@@ -651,7 +651,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         shell: bash
@@ -732,7 +732,7 @@ jobs:
         shell: bash
         run: python scripts/ci_lab_addon.py fetch
       # The tests of the rows of the parts that ask for the retail Firefox 159.0 on Windows (tests/test_software_compositing_is_declared_e2e.py, in
-      # `wrapper.e2e.suite.windows.4`) read it from INVPW_RETAIL_FIREFOX (tests/_retail_reference.py): a missing reference is red. Every part fetches it, which is simpler than
+      # a row of the Windows suite) read it from INVPW_RETAIL_FIREFOX (tests/_retail_reference.py): a missing reference is red. Every part fetches it, which is simpler than
       # telling which part holds such a file; tests/test_a_job_that_runs_a_test_of_the_retail_sets_it.py holds that a job that runs one sets the variable.
       # The limit of this step is 8 minutes: in run 50516506192 (the four Windows parts) the fetch took 10 to 13 seconds, with no cache. With the 30 of the run of the part
       # and 2 for the steps that have none, the limits add up to the 40 minutes of the job (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).

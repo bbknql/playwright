@@ -1,8 +1,9 @@
 """Every e2e test of the wrapper is in exactly one row of the whole-e2e suite on each system, or is a named exclusion with its reason: nothing falls between.
 
-The candidate's gate runs the e2e of the wrapper on the engine under test as rows of ``ci/required-suites.json``: ``wrapper.e2e.suite.linux.1`` to ``.3`` on Linux,
-``wrapper.e2e.suite.windows.1`` to ``.4`` on Windows, and ``wrapper.e2e.suite.windows.control_a`` (the keyboard shortcut, alone on its own runner). The judge takes
-files and node ids only, and a skipped test is red, so the partition is a list written by hand and this test is what keeps it whole. With no browser, from the
+The candidate's gate runs the e2e of the wrapper on the engine under test as rows of ``ci/required-suites.json``: ``wrapper.e2e.suite.linux.1`` to ``.N`` on Linux,
+``wrapper.e2e.suite.windows.1`` to ``.N`` on Windows (N from the plan), and ``wrapper.e2e.suite.windows.control_a`` (the keyboard shortcut, alone on its own runner). The judge takes
+files and node ids only, and a skipped test is red, so the partition is a list written by ``scripts/plan_e2e_parts.py`` (a new file is added by hand
+to a row until the next measure) and this test is what keeps it whole. With no browser, from the
 collection of ``-m e2e``:
 
 * every collected test is covered by exactly ONE row of each system (a file entry covers all its tests, a node entry covers the parameters of that test), unless it
@@ -13,6 +14,8 @@ collection of ``-m e2e``:
   ``wrapper.e2e.udp.exit`` and ``wrapper.e2e.udp.sandbox`` (root, user namespaces: their own rows), the file of Linux that has no Windows counterpart, and the tests
   that skip on a system (a skip is red in the verdict, so a test that is for one system is not collected on the other: its row says so);
 * the Control+A row is that one file, which is also in a row of each system's partition.
+* the parts are the plan of ``scripts/plan_e2e_parts.py`` on the measured seconds (``tests/gates/e2e_run_seconds.json``): the same groups of files, as many as it
+  says, none above its limit, and the ``part`` list of the jobs `e2e-linux` and `e2e-windows` of ``.github/workflows/e2e.yml`` is the numbering of the rows.
 * the jobs `e2e-dualstack-linux` and `e2e-dualstack-windows` of ``.github/workflows/e2e.yml`` run the parts that the rows `wrapper.e2e.dualstack.<system>.1..n` of
   the registry number, and write the number of parts in no step (a step counts the rows). Windows runs one part in a job (`part: [1..n]`); Linux runs as many parts in a job as it
   has lab prefixes (`DUALSTACK_PREFIXES`, each valid and none twice) in a `pair: [1..n]` list, the parts of a pair never meeting the parts of another, and the junits of the parts of
@@ -27,6 +30,7 @@ a minimum that is not the count, a Control+A row that is not that file. The gree
 from __future__ import annotations
 
 import functools
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -39,12 +43,10 @@ ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = ROOT / "ci" / "required-suites.json"
 sys.path.insert(0, str(ROOT / "scripts"))
 import ci_verdict  # noqa: E402  (the loader of the rows: min_tests is the list plus its fragments)
+import plan_e2e_parts  # noqa: E402
 MARKER = "e2e"
 
-PARTITION = {
-    "linux": ["wrapper.e2e.suite.linux.1", "wrapper.e2e.suite.linux.2", "wrapper.e2e.suite.linux.3"],
-    "windows": ["wrapper.e2e.suite.windows.1", "wrapper.e2e.suite.windows.2", "wrapper.e2e.suite.windows.3", "wrapper.e2e.suite.windows.4"],
-}
+PARTITION = {system: [r["id"] for r in plan_e2e_parts.part_rows(ci_verdict.effective_rows(REQUIRED), system)] for system in plan_e2e_parts.SYSTEMS}
 CONTROL_A_ROW = "wrapper.e2e.suite.windows.control_a"
 CONTROL_A_FILE = "tests/test_control_a_selects_all_in_a_field_e2e.py"
 
@@ -52,6 +54,8 @@ _BOTH = ("linux", "windows")
 #: What no row of the suite runs, by file or by ``file::test`` (every parameter of the test), the systems it holds for, and why. The skip reasons are the ones the
 #: junit of run 44942540063 carries.
 EXCLUDED = {
+    "tests/test_sizes_are_counted_as_on_stock_e2e.py":
+        (_BOTH, "wrapper.e2e.fakeweb: the same steps on Playwright's own Firefox and on ours, which only the legs of that row install; the whole-suite rows have no reference"),
     "tests/test_ab_oracle_e2e.py":
         (_BOTH, "wrapper.e2e.ab_oracle: the page oracle (A/B of the published engine against the one under test) has its own row and job"),
     "tests/test_ab_network_e2e.py":
@@ -169,7 +173,7 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.host_floor: needs a Windows host below build 26100 (windows-2022), so it has its own row; Linux has no Windows build"),
 }
 #: Changed by hand, together with the list above: an exclusion is a test the candidate does not run, and it may not be added in silence.
-EXCLUDED_COUNT = 57
+EXCLUDED_COUNT = 58
 
 
 @functools.lru_cache(maxsize=None)
@@ -378,6 +382,64 @@ def test_a_control_a_row_that_is_not_that_file_or_a_file_in_no_partition_row_is_
     rows = _rows_fake(**{"w.1": _row([_A], 3, "windows")})
     found = accounting_problems(**_fake(rows=rows))
     assert any("has a test no row of windows names" in f for f in found), found
+
+
+# --- the parts of the suite: the rows are the plan, and the jobs run all of them -----------------------------------------------------------------
+SUITE_JOBS = {"linux": "e2e-linux", "windows": "e2e-windows"}
+
+
+def plan_problems(rows, seconds, system, limit=plan_e2e_parts.LIMIT_S):
+    """``rows`` are the part rows of ``system``, ``seconds`` the measured ones -> why they are not the plan."""
+    out = []
+    ids = [r["id"] for r in rows]
+    if ids != [plan_e2e_parts.ROW_PREFIX + "%s.%d" % (system, n) for n in range(1, len(rows) + 1)]:
+        out.append("the rows of %s are not numbered 1..%d: %s" % (system, len(rows), ids))
+    groups = [{e.split("::", 1)[0] for e in r["tests"]} for r in rows]
+    for rid, files in zip(ids, groups):
+        if plan_e2e_parts.predicted(files, seconds) > limit:
+            out.append("%s is predicted at %.0f s, over %d" % (rid, plan_e2e_parts.predicted(files, seconds), limit))
+    wanted = sorted(sorted(p) for p in plan_e2e_parts.plan(set().union(*groups), seconds))
+    found = sorted(sorted(f for f in files if f in seconds) for files in groups)
+    if found != wanted:
+        out.append("the rows of %s are not the plan of the measured seconds (%d rows, %d parts): run `python scripts/plan_e2e_parts.py write`" % (system, len(found), len(wanted)))
+    return out
+
+
+def matrix_problems(text, job, count):
+    import re
+
+    found = re.findall(r"^\s+part: \[([0-9, ]+)\]", _job_text(text, job), re.MULTILINE)
+    wanted = ", ".join(str(n) for n in range(1, count + 1))
+    return [] if found == [wanted] else ["%s runs the parts %r, and the rows are [%s]" % (job, found, wanted)]
+
+
+def _measured(system):
+    return json.loads(plan_e2e_parts.SECONDS.read_text(encoding="utf-8"))["seconds"][system]
+
+
+@pytest.mark.parametrize("system", sorted(SUITE_JOBS))
+def test_the_rows_of_a_system_are_the_plan_of_the_measured_seconds_and_the_job_runs_them_all(system):
+    rows = plan_e2e_parts.part_rows(ci_verdict.effective_rows(REQUIRED), system)
+    assert plan_problems(rows, _measured(system), system) == []
+    assert matrix_problems(E2E_YML.read_text(encoding="utf-8"), SUITE_JOBS[system], len(rows)) == []
+
+
+def test_a_part_that_is_not_the_plan_is_over_the_limit_or_is_not_run_is_red():
+    seconds = {"tests/test_%s.py" % n: [500.0, 0.0, 1] for n in "abcdefgh"}
+    files = sorted(seconds)
+    rows = [{"id": "wrapper.e2e.suite.linux.%d" % (i + 1), "tests": part} for i, part in enumerate(plan_e2e_parts.plan(files, seconds))]
+    assert plan_problems(rows, seconds, "linux") == []
+    moved = [dict(r, tests=list(r["tests"])) for r in rows]
+    moved[0]["tests"].append(moved[1]["tests"].pop())
+    assert any("not the plan" in f for f in plan_problems(moved, seconds, "linux"))
+    assert any("over" in f for f in plan_problems(rows, seconds, "linux", limit=100))
+    assert any("not numbered" in f for f in plan_problems(rows[1:], seconds, "linux"))
+    newer = [dict(r, tests=list(r["tests"])) for r in rows]
+    newer[0]["tests"].append("tests/test_new.py")
+    assert plan_problems(newer, seconds, "linux") == []
+    text = "\n  e2e-linux:\n    strategy:\n      matrix:\n        part: [1, 2]\n  next:\n"
+    assert matrix_problems(text, "e2e-linux", 2) == []
+    assert matrix_problems(text, "e2e-linux", 3)
 
 
 # --- the parts of the dual-stack matrix: the `part` list of each job is the numbering of the rows of its system -----------------------------------

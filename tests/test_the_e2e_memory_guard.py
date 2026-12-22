@@ -1,7 +1,7 @@
 """scripts/e2e_memory_guard.py: the guard that turns a machine with no memory into a red with its proof (e2e run 48707505879, job 149722355039).
 
-* Parsing: the texts the guard reads on each system (/proc/meminfo, /proc/<pid>/status and /proc/<pid>/stat on Linux, `tasklist /fo csv /nh` on Windows) are known texts
-  here, and every parser runs on both systems.
+* Parsing: the texts the guard reads on each system (/proc/meminfo, /proc/<pid>/status and /proc/<pid>/stat on Linux) are known texts here, and every parser runs on both
+  systems. Windows has no text to parse: it reads the processes with one system call and creates no process (tests below).
 * The real trip: a guard with a floor above any machine, over a child python that starts a grandchild and sleeps. The memory reader is held until the child has the
   grandchild running (a file it writes), so the first sample finds the whole tree; the guard must write LOW MEMORY with the list and the pids it ended, say on stderr
   what it saw, exit with 3, and no process of the tree may be left (the grandchild is the one that `killpg` would not reach on Linux). No time is read: the guard
@@ -46,15 +46,6 @@ RssAnon:\t  400000 kB
 Threads:\t41
 """
 STATUS_KERNEL_THREAD = "Name:\tkworker/0:1\nState:\tI (idle)\nPid:\t77\nPPid:\t2\nThreads:\t1\n"
-TASKLIST_EN = '''"System Idle Process","0","Services","0","8 K"
-"firefox.exe","4321","Console","1","512,000 K"
-"Code Helper (Renderer).exe","999","Console","1","1,234,567 K"
-"python.exe","10","Services","0","24,100 K"
-'''
-TASKLIST_IT = '''"firefox.exe","4321","Console","1","512.000 K"
-"python.exe","10","Services","0","24 100 K"
-'''
-TASKLIST_BAD = "INFO: No tasks are running which match the specified criteria.\n"
 
 # The child of the real trip: it starts a grandchild that sleeps, tells its pid in a file, and only then says it is ready.
 TREE = r"""
@@ -133,22 +124,6 @@ def test_the_state_follows_the_last_bracket_of_the_name(stat, state):
     assert guard.parse_stat_state(stat) == state
 
 
-def test_tasklist_csv_is_read_with_its_memory_in_megabytes():
-    procs = guard.parse_tasklist(TASKLIST_EN)
-    assert [(p.pid, p.name, p.ppid) for p in procs] == [(0, "System Idle Process", None), (4321, "firefox.exe", None),
-                                                         (999, "Code Helper (Renderer).exe", None), (10, "python.exe", None)], "read %r" % (procs,)
-    assert [p.mb for p in procs] == [8 / 1024, 512000 / 1024, 1234567 / 1024, 24100 / 1024]
-
-
-def test_tasklist_reads_the_digits_of_the_memory_whatever_the_separator_of_the_language():
-    procs = guard.parse_tasklist(TASKLIST_IT)
-    assert [p.mb for p in procs] == [512000 / 1024, 24100 / 1024], "read %r" % (procs,)
-
-
-def test_a_tasklist_that_names_no_process_gives_an_empty_list():
-    assert guard.parse_tasklist(TASKLIST_BAD) == []
-
-
 def test_the_descendants_are_found_by_parent_and_the_root_is_not_among_them():
     procs = [guard.Proc(1, 0, "init", 1), guard.Proc(10, 1, "root", 1), guard.Proc(11, 10, "child", 1), guard.Proc(12, 11, "grandchild", 1),
              guard.Proc(13, 10, "child2", 1), guard.Proc(20, 1, "other", 1), guard.Proc(21, 20, "other child", 1)]
@@ -168,6 +143,36 @@ def test_the_machine_is_read_for_real():
     assert 0 < available <= total, "read available %r of total %r" % (available, total)
     procs = {p.pid: p for p in guard.list_processes()}
     assert os.getpid() in procs and procs[os.getpid()].mb > 0, "the process of the test is not in the list, or has no resident memory: %r" % procs.get(os.getpid())
+
+
+def test_the_processes_are_read_without_creating_a_process(monkeypatch):
+    # The read of the processes was `tasklist`: a process creation for every sample, which on a loaded Windows runner (four pytest workers) waited past its
+    # 60 s (unit run 50687832302, job 156408131354). The guard reads the processes of both systems with no process created: any creation is an error here.
+    def created(*args, **kwargs):
+        raise AssertionError("list_processes created a process: %r" % (args[:1],))
+
+    monkeypatch.setattr(subprocess, "Popen", created)
+    monkeypatch.setattr(subprocess, "run", created)
+    procs = {p.pid: p for p in guard.list_processes()}
+    assert os.getpid() in procs, "the process of the test is not in the list of %d processes" % len(procs)
+
+
+def test_the_parent_the_name_and_the_memory_of_this_process_are_read_as_the_system_says():
+    me = {p.pid: p for p in guard.list_processes()}[os.getpid()]
+    assert me.ppid == os.getppid(), "read parent %r, the system says %r: %r" % (me.ppid, os.getppid(), me)
+    assert re.match(r"python", me.name, re.IGNORECASE) or me.name == Path(sys.executable).name, "read the name %r for the interpreter %r" % (me.name, sys.executable)
+    assert me.mb > 1, "read %r MB of resident memory for a running interpreter" % me.mb
+
+
+def test_the_children_of_this_process_are_found_by_parent_on_the_real_machine():
+    # The parent of a process on Windows came from nowhere before (tasklist has none): the tree of the guard's child was found there only by taskkill.
+    child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+    try:
+        found = guard.descendants(os.getpid(), guard.list_processes())
+        assert child.pid in found, "the child %d that this process started is not among its descendants %r" % (child.pid, found)
+    finally:
+        child.stdin.close()
+        child.wait()
 
 
 def test_the_guard_ends_the_whole_tree_and_says_what_it_saw_when_the_memory_is_under_the_floor(tmp_path):
