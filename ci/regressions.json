@@ -4489,5 +4489,16 @@
   "fix": "oss-invisible/playwright@78ea35504c8e6942a43388e16d39a6423fa7083b",
   "pr": "oss-invisible/playwright#734",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_climb_over_a_block_the_system_keeps_is_consecutive",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the host ports of WebRTC counted the ports Windows keeps reserved as if a socket could get them: retail at 54431 and 54532, with a kept block of 100 ports between, was read as apart and the round was red with no difference of ours (run 50942508093, job 157261947091)",
+  "fix": "oss-invisible/playwright@b32b3518e50e6d5608f8db9d7a4b63f1f2fe1e6a",
+  "pr": "oss-invisible/playwright#737",
+  "added": "2026-12-22"
  }
 ]

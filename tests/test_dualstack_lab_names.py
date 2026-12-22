@@ -408,6 +408,63 @@ def test_only_the_queues_with_a_url_on_port_80_are_holders_whatever_the_host_par
     assert lab.queues_holding(lab.parse_request_queues(NETSH_PORT_80.replace("HTTP://*:80/", "HTTP://*:180/")), 80) == []
 
 
+#: ``netsh int ipv4 show excludedportrange protocol=udp`` as Windows prints it (the shape, not a copy of one machine), the second in another language and family.
+NETSH_KEPT_V4 = """
+Protocol udp Port Exclusion Ranges
+
+Start Port    End Port      
+----------    --------      
+      5357        5357      
+     50000       50059     *
+     54432       54531      
+
+* - Administered port exclusions.
+
+"""
+NETSH_KEPT_V6 = """
+Intervalli di esclusione porte udp per il protocollo
+
+Porta iniziale    Porta finale
+--------------    ------------
+     50060       50099
+     54432       54531
+"""
+NETSH_NO_KEPT = """
+Protocol udp Port Exclusion Ranges
+
+Start Port    End Port      
+----------    --------      
+
+"""
+
+
+def test_the_port_blocks_netsh_prints_are_read_and_a_text_with_no_table_is_an_error() -> None:
+    assert lab.parse_kept_ports(NETSH_KEPT_V4) == [[5357, 5357], [50000, 50059], [54432, 54531]]
+    assert lab.parse_kept_ports(NETSH_NO_KEPT) == []
+    for text in ("", "The requested operation requires elevation.\n"):
+        with pytest.raises(lab.LabError, match="no table of the excluded port ranges"):
+            lab.parse_kept_ports(text)
+
+
+def test_the_kept_ports_of_the_two_families_are_fused_and_a_netsh_that_fails_is_never_no_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: List[List[str]] = []
+    texts = {"ipv4": NETSH_KEPT_V4, "ipv6": NETSH_KEPT_V6}
+
+    def answered(argv, check=True, timeout=120.0):
+        asked.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, texts[argv[2]], "")
+
+    monkeypatch.setattr(lab, "run", answered)
+    monkeypatch.setattr(lab.sys, "platform", "win32")
+    assert lab.kept_udp_ports() == [[5357, 5357], [50000, 50099], [54432, 54531]]
+    assert asked == [["netsh", "int", family, "show", "excludedportrange", "protocol=udp"] for family in ("ipv4", "ipv6")]
+    texts["ipv6"] = "The requested operation requires elevation."
+    with pytest.raises(lab.LabError, match="requires elevation"):
+        lab.kept_udp_ports()
+    monkeypatch.setattr(lab.sys, "platform", "linux")
+    assert lab.kept_udp_ports() == []
+
+
 class _Machine:
     """What the Windows step reads and does, recorded: the netsh text (before the stops, and ``after`` them: the same text when ``after`` is not given), the services each pid hosts, the commands that stop, and the refusals of a bind (a list per call, the last one repeats)."""
 
