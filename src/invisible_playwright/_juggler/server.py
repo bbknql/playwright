@@ -157,6 +157,12 @@ class TracingDispatcher(RefusingDispatcher):
     TYPE = "Tracing"
     REASON = ("tracing is outside the automation core; it records a session "
               "for the trace viewer and drives none of it")
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "tracingStop": "answers an empty artifact: tracing is outside the core",
+        "tracingStopChunk": "answers an empty artifact: tracing is outside the core",
+    }
+
     METHODS = {"tracingStop": "stop_noop", "tracingStopChunk": "stop_noop"}
 
     def stop_noop(self, params: Dict) -> Any:
@@ -175,6 +181,11 @@ class APIRequestContextDispatcher(RefusingDispatcher):
     TYPE = "APIRequestContext"
     REASON = ("APIRequestContext performs HTTP outside the page, which is not "
               "browser automation and carries none of the browser fingerprint")
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "dispose": "forgets the object: bookkeeping",
+    }
+
     METHODS = {"dispose": "dispose_self"}
 
     def dispose_self(self, params: Dict) -> Any:
@@ -796,6 +807,11 @@ def _round_px(value: float) -> int:
 
 class ElementHandleDispatcher(Dispatcher):
     TYPE = "ElementHandle"
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "ownerFrame": "reads the frame the handle was made in: bookkeeping",
+    }
+
     METHODS = {
         "dispose": "op_dispose",
         "boundingBox": "op_bounding_box",
@@ -1376,6 +1392,13 @@ class ElementHandleDispatcher(Dispatcher):
 
 class FrameDispatcher(Dispatcher):
     TYPE = "Frame"
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "drop": "refuses at once: no engine command exists for it",
+        "registerSelectorEngine": "refuses at once: the engines are baked into the injected script",
+        "setTestIdAttributeName": "refuses at once: the attribute is baked into the injected script",
+    }
+
     METHODS = {
         "goto": "op_goto",
         "querySelector": "op_query_selector",
@@ -2151,7 +2174,7 @@ class FrameDispatcher(Dispatcher):
         # vendored upstream Playwright and its line is correct; patching it
         # there would leave this defect in the code this project owns, and the
         # next re-vendor would silently undo the repair.
-        time.sleep((params.get("waitTimeout") or 0) / 1000.0)
+        self.page.wait_while_open((params.get("waitTimeout") or 0) / 1000.0)
         return None
 
     def op_wait_for_load_state(self, params: Dict) -> Any:
@@ -2846,6 +2869,13 @@ def _one_per_cookie(headers: List[Dict]) -> List[Dict]:
 
 class RequestDispatcher(Dispatcher):
     TYPE = "Request"
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "response": "reads what the object already holds: bookkeeping",
+        "rawRequestHeaders": "reads what the object already holds: bookkeeping",
+        "failure": "reads what the object already holds: bookkeeping",
+    }
+
     METHODS = {
         "response": "op_response",
         "rawRequestHeaders": "op_raw_request_headers",
@@ -2996,6 +3026,14 @@ class RequestDispatcher(Dispatcher):
 
 class ResponseDispatcher(Dispatcher):
     TYPE = "Response"
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "rawResponseHeaders": "reads what the object already holds: bookkeeping",
+        "securityDetails": "reads what the object already holds: bookkeeping",
+        "serverAddr": "reads what the object already holds: bookkeeping",
+        "httpVersion": "reads what the object already holds: bookkeeping",
+    }
+
     METHODS = {
         "body": "op_body",
         "rawResponseHeaders": "op_raw_response_headers",
@@ -3142,16 +3180,11 @@ class ResponseDispatcher(Dispatcher):
 
         As Playwright's server, it answers once the request has finished or
         failed: before that nobody has the size of the body, and
-        Content-Length or 0 would be a number made up. The wait is on a
-        thread of its own (`Deferred`)."""
-        if self.request.ended:
-            return self._sizes()
-
-        def at_the_end() -> Any:
+        Content-Length or 0 would be a number made up. The wait holds no
+        worker: `sizes` is not in `AT_ONCE`."""
+        if not self.request.ended:
             self.request.wait_end()
-            return self._sizes()
-
-        return self.server.later(at_the_end)
+        return self._sizes()
 
     def _sizes(self) -> Dict:
         """The four fields of the protocol. Firefox does not count header
@@ -3198,6 +3231,14 @@ class RouteDispatcher(Dispatcher):
     """
 
     TYPE = "Route"
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "abort": "ONE engine command that releases the held request: it is what the waiting navigations wait for, so it can never queue behind them",
+        "continue": "ONE engine command that releases the held request: it is what the waiting navigations wait for, so it can never queue behind them",
+        "fulfill": "ONE engine command that releases the held request: it is what the waiting navigations wait for, so it can never queue behind them",
+        "redirectNavigationRequest": "ONE engine command that releases the held request: it is what the waiting navigations wait for, so it can never queue behind them",
+    }
+
     METHODS = {
         "abort": "op_abort",
         "continue": "op_continue",
@@ -3490,6 +3531,20 @@ class PageDispatcher(Dispatcher):
     #: No hand until `_build` gives it one: a page without it acts as the
     #: caller wrote.
     pointer: Optional[Pointer] = None
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "screencastFrameAck": "answers nothing: bookkeeping",
+        "__waitInfo__": "answers nothing: bookkeeping",
+        "requests": "reads the page's request log: bookkeeping",
+        "consoleMessages": "reads the page's console log: bookkeeping",
+        "pageErrors": "reads the page's error log: bookkeeping",
+        "clearConsoleMessages": "clears a log held here: bookkeeping",
+        "clearPageErrors": "clears a log held here: bookkeeping",
+        "updateSubscription": "writes one engine command (the file chooser interception) and does not wait for its answer, or does nothing",
+        "emulateMedia": "one engine command of the parent process",
+        "setNetworkInterceptionPatterns": "one engine command of the parent process (the interception switch)",
+    }
+
     METHODS = {
         "screencastFrameAck": "op_noop",
         "mouseMove": "op_mouse_move",
@@ -5374,6 +5429,33 @@ class PageDispatcher(Dispatcher):
         self.announce_closed()
         return None
 
+    @property
+    def _over(self) -> threading.Event:
+        """Set when the page is over, whichever way (closed, detached by the engine, its context closed, disposed): what a wait that has
+        nothing to wait for on a closed page wakes on (`wait_while_open`). Made on first use, so every way a page is made has one."""
+        return self.__dict__.setdefault("_over_event", threading.Event())
+
+    def released(self) -> None:
+        """The page left the registry (its own `dispose`, or an ancestor's): whoever waits on it wakes (`wait_while_open`)."""
+        self._over.set()
+
+    def wait_while_open(self, seconds: float) -> None:
+        """Wait `seconds`, unless the page is over or the connection ends first (a browser that dies, or a `stop` without closing it,
+        announces nothing): then raise what any command on a closed page raises, at once. A wait that slept through either would hold its
+        thread, and the client's own close, for the rest of the time."""
+        over = self._over
+
+        def connection_ended() -> None:      # one per waiter: the listeners are a set
+            over.set()
+
+        conn = self.conn
+        conn.add_close_listener(connection_ended)
+        try:
+            if over.wait(seconds):
+                raise juggler.TargetClosedError("Target page, context or browser has been closed")
+        finally:
+            conn.remove_close_listener(connection_ended)
+
     def announce_closed(self) -> None:
         """Tell the client this page is closed, ONCE.
 
@@ -5395,6 +5477,8 @@ class PageDispatcher(Dispatcher):
             self._announced_closed = True
             # `op_close` waits on this; it announces nothing before taking this lock again, so it returns after `close` and `__dispose__`.
             self._ended.set()
+            # Whoever waits on the page wakes (`wait_while_open`).
+            self._over.set()
             # ⛔ THE UNSUBSCRIBE AND THE REGISTRIES HANG OFF THE SAME ONCE-GUARD
             # AS THE EVENT, on purpose. Every way a page can end funnels
             # through here, so this is the one place that knows a page is over;
@@ -5455,6 +5539,12 @@ class StreamDispatcher(Dispatcher):
     """
 
     TYPE = "Stream"
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "read": "reads a chunk of a file of the session from disk",
+        "close": "closes a file of the session",
+    }
+
     METHODS = {"read": "op_read", "close": "op_close"}
 
     def __init__(self, server, parent, path: str) -> None:
@@ -5492,6 +5582,12 @@ class WritableStreamDispatcher(Dispatcher):
     """
 
     TYPE = "WritableStream"
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "write": "writes a chunk of a file of the session to disk",
+        "close": "closes a file of the session",
+    }
+
     METHODS = {"write": "op_write", "close": "op_close"}
 
     def __init__(self, server, parent, path: str, last_modified_ms: Any) -> None:
@@ -5581,10 +5677,14 @@ class ArtifactDispatcher(Dispatcher):
         with it."""
         self.parent.browser._artifacts.pop(self.uuid, None)
 
-    def _wait(self) -> None:
+    def _until_finished(self) -> None:
+        """Wait for the download to end, or for the target to go: a page, a context or a browser that closes ends the wait."""
         while not self.finished.wait(0.2):
             if self.disposed:
                 raise ProtocolException("Target page, context or browser has been closed")
+
+    def _wait(self) -> None:
+        self._until_finished()
         if self.error:
             raise ProtocolException(self.error)
 
@@ -5608,7 +5708,7 @@ class ArtifactDispatcher(Dispatcher):
         return self.op_save_as_stream(params)
 
     def op_failure(self, params: Dict) -> Any:
-        self.finished.wait()
+        self._until_finished()
         return {"value": self.error}
 
     def op_cancel(self, params: Dict) -> Any:
@@ -5629,6 +5729,22 @@ class ArtifactDispatcher(Dispatcher):
 
 class BrowserContextDispatcher(Dispatcher):
     TYPE = "BrowserContext"
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "updateSubscription": "answers nothing: bookkeeping",
+        "addCookies": "one engine command of the parent process",
+        "cookies": "one engine command of the parent process",
+        "clearCookies": "one engine command of the parent process",
+        "clearPermissions": "one engine command of the parent process",
+        "setOffline": "one engine command of the parent process",
+        "setExtraHTTPHeaders": "refuses at once: not wired",
+        "storageState": "one engine command of the parent process (the cookies)",
+        "setStorageState": "one engine command of the parent process (the cookies), or a refusal",
+        "setNetworkInterceptionPatterns": "two engine commands of the parent process (the interception switch)",
+        "setWebSocketInterceptionPatterns": "refuses at once: not implemented",
+        "createTempFiles": "makes a folder and the streams that fill it: disk and bookkeeping",
+    }
+
     METHODS = {
         "newPage": "op_new_page",
         "close": "op_close",
@@ -5922,12 +6038,6 @@ class BrowserContextDispatcher(Dispatcher):
     def op_noop(self, params: Dict) -> Any:
         return None
 
-    def answers_later(self, method: str, params: Dict) -> bool:
-        """A page of a context behind a proxy of its own whose exit is due to be measured again (`exit_follow.py`) waits for that measurement, up to
-        20 s every 120 s per endpoint, so it is answered from a thread of its own (`Deferred`), never by the transport worker that took it."""
-        follow = getattr(self.browser, "exit_follow", None)
-        return method == "newPage" and follow is not None and follow.is_due(self.context_id)
-
     def op_new_page(self, params: Dict) -> Any:
         """Ask the engine for a page, then wait for its adoption.
 
@@ -6205,19 +6315,6 @@ class BrowserDispatcher(Dispatcher):
                 except OSError as error:       # noqa: BLE001 - the values are the session's whatever the disk says; the file is written again at the next move
                     print("invisible_playwright: persona file not written after the exit moved: %s" % error, file=sys.stderr)
         return None
-
-    def answers_later(self, method: str, params: Dict) -> bool:
-        """A context given a proxy of its own waits for the exit of that endpoint, whatever the kind of the proxy (the core measures the
-        addresses a site sees through it and, for SOCKS5, the UDP exchange beside them, before the proxy is declared: ~11 s for a first
-        SOCKS5 endpoint), so `newContext` and `newPage` with one are answered from a thread of their own (`Deferred`), never by the
-        transport worker that took them. The context's guid reaches the client in the reply, so nothing can name it before its proxy is
-        applied."""
-        if method not in ("newContext", "newPage"):
-            return False
-        try:
-            return ExitCache.key(params.get("proxy")) is not None
-        except ValueError:
-            return False              # a proxy that cannot be read is refused at once, by the command itself
 
     #: The clock of the exit check (`exit_follow.py`): seconds, monotonic. A name of the browser so that a test moves it.
     exit_clock = staticmethod(time.monotonic)
@@ -7827,6 +7924,12 @@ class PlaywrightDispatcher(Dispatcher):
 
 class LocalUtilsDispatcher(Dispatcher):
     TYPE = "LocalUtils"
+    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
+    AT_ONCE = {
+        "addStackToTracingNoReply": "answers nothing: bookkeeping",
+        "traceDiscarded": "answers nothing: bookkeeping",
+    }
+
     METHODS = {"addStackToTracingNoReply": "op_noop",
                "traceDiscarded": "op_noop"}
 

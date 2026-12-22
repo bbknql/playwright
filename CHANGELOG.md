@@ -7,10 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [77.65.1] - 2026-12-22
 
 ### Fixed
+- With a route handler installed, pages that navigate at the same time no longer block each other from the fourth on (#592).
 - `Request.sizes()` answers what the request and its response carried, once the request has finished or failed, as Playwright does. It
   answered four zeros (#387).
 - `Response.headers_array()` has one entry for each `Set-Cookie` line, as Playwright documents. They were one entry, joined by newlines.
 - A popup that is still waiting to be ready when its context begins to close is no longer announced by a `page` event.
+
+### Documentation
+- The pages about servers and containers name the packages a Linux machine without a desktop needs, and the variable to set where
+  the home cannot be written (#635).
 
 ## [77.65.0] - 2026-12-22
 

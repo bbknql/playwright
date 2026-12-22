@@ -34,6 +34,7 @@ import pytest
 
 from _wire_oracle import wire_problems
 from invisible_playwright._juggler import remote
+from invisible_playwright._juggler.dispatcher import Deferred
 from invisible_playwright._juggler import server as server_mod
 from invisible_playwright._juggler.dispatcher import ProtocolException
 from invisible_playwright._juggler.server import LocalUtilsDispatcher
@@ -319,12 +320,26 @@ def test_a_new_page_whose_page_closes_before_its_reply_is_sent_fails_as_a_closed
     window = {}
     original = world.server.handle
 
+    def detach(result):
+        window["guid"] = result["page"]["guid"]
+        world.conn.dispatch_event("Browser.detachedFromTarget", {"targetId": "t2", "sessionId": "s2"}, None)
+        window["disposed"] = wait_for(lambda: window["guid"] in world.server._disposed)
+
     def handle(message):
         result = original(message)
         if message.get("method") == "newPage" and (message.get("params") or {}).get("pageNumber") == 2:
-            window["guid"] = result["page"]["guid"]
-            world.conn.dispatch_event("Browser.detachedFromTarget", {"targetId": "t2", "sessionId": "s2"}, None)
-            window["disposed"] = wait_for(lambda: window["guid"] in world.server._disposed)
+            # `newPage` answers later (`Deferred`): the window is between the end of its work and the reply it is handed to.
+            assert isinstance(result, Deferred), "newPage was answered on the worker: %r" % (result,)
+            begin = result.begin
+
+            def begin_and_detach(done):
+                def after_the_command(value, failure):
+                    if failure is None:
+                        detach(value)
+                    done(value, failure)
+                begin(after_the_command)
+
+            result.begin = begin_and_detach
         return result
 
     world.server.handle = handle
@@ -333,6 +348,7 @@ def test_a_new_page_whose_page_closes_before_its_reply_is_sent_fails_as_a_closed
         endpoint.server = world.server
         endpoint.browser = world.browser
         endpoint._answer(_Client(world), {"id": 99, "guid": context.guid, "method": "newPage", "params": {"pageNumber": 2}})
+        assert wait_for(lambda: any(m.get("id") == 99 for m in world.wire())), "newPage was never answered"
     finally:
         del world.server.handle
 

@@ -200,6 +200,9 @@ describe:
 ```dockerfile
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /uvx /bin/
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends xvfb libgtk-3-0t64 libasound2t64 \
+ && rm -rf /var/lib/apt/lists/*
 RUN uv pip install --system invisible-playwright
 ENV INVISIBLE_PLAYWRIGHT_CACHE_DIR=/engines
 VOLUME /engines

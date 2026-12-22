@@ -79,7 +79,7 @@ from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import parse_qs, urlsplit
 
 from . import memprobe, wire
-from .dispatcher import Deferred, ProtocolException
+from .dispatcher import Deferred, ProtocolException, may_answer_later
 from .server import (BrowserDispatcher, BrowserTypeDispatcher, JugglerServer,
                      EXIT_DEFAULTS, LocalUtilsDispatcher, RefusingDispatcher, _target_is_gone, context_defaults_for)
 from .transport import Turns, _error_payload
@@ -285,6 +285,7 @@ class RemoteEndpoint:
     so the unit tests give it a registry with a stand-in Browser.
     """
 
+    #: The threads that take a client's command and answer what is answered at once (`Dispatcher.AT_ONCE`); shared by every client.
     WORKERS = 8
 
     #: Without a session (a registry of the unit tests, built with no launch) nothing follows an exit and the owner wrote no option.
@@ -510,7 +511,8 @@ class RemoteEndpoint:
     def _answer(self, client: RemoteClient, message: Dict) -> None:
         msg_id = message.get("id")
         try:
-            result = self._dispatch(client, message)
+            with may_answer_later():
+                result = self._dispatch(client, message)
         except Exception as failure:  # noqa: BLE001
             self._reply_error(client, msg_id, failure)
         else:
@@ -749,6 +751,11 @@ class RemoteEndpoint:
         for t in self._workers:
             if t is not threading.current_thread():
                 t.join(timeout=5)
+        # The threads that answer what waits (`Dispatcher.AT_ONCE`) belong to the server this endpoint serves: they end with it.
+        try:
+            self.server.shutdown()
+        except Exception:
+            pass
 
 
 class RemoteServer:

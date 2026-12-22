@@ -31,6 +31,7 @@ be, and the failure surfaces later, in a property access far from the cause.
 """
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import itertools
 import os
@@ -40,7 +41,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from . import perimeter, variants
 from ._reaped import after_the_reapers
-from ._threads import ThreadStarter
+from ._threads import AnswerPool, ThreadStarter
 # One class for a target that is gone, raised here for a disposed object and
 # by the connection for a closed pipe. Defined there, the lower layer.
 from invisible_core.juggler.connection import TargetClosedError  # noqa: F401 - re-exported on purpose
@@ -119,19 +120,18 @@ class ExpectNotMet(ProtocolException):
 
 
 class Deferred:
-    """An answer that comes LATER: what a command returns when it has to wait for something long and must not hold the worker that
-    took it.
+    """An answer that comes LATER: what a command returns when it can wait for something and must not hold the worker that took it.
 
     ⛔ THE TRANSPORT'S WORKERS ARE FEW (`InProcessTransport.WORKERS` is 4, the remote server's 8) and shared by every command of a
-    client. A command that waits (a proxied `newContext` waits for the final UDP verdict of its proxy: ~11 s for a first endpoint)
-    held one for the whole wait, and four of them left no worker for a `page.evaluate`. A command that answers LATER hands its work to a
-    thread of its own (started by the server's one starter, like the engine reader's adoptions) and returns this object at once; the
-    worker is free, and the transport posts the reply when the work ends, the way a worker posts it (`begin`). Nothing else changes:
-    the object that answers is still the one the client addressed, and the reply is still the one with the client's id.
+    client, and a command that waits may wait for ANOTHER command of the same client: a navigation of a page with a route waits for the
+    `Route.continue` that answers the held request (issue #592). A command that waited on its worker left none for the command it was
+    waiting for. So every command that is not on the short list of `Dispatcher.AT_ONCE` hands its work to a thread of the server's pool
+    (`AnswerPool`: an idle thread, or one started by the server's one starter) and returns this object at once; the worker is free, and
+    the transport posts the reply when the work ends, the way a worker posts it (`begin`). Nothing else changes: the object that answers
+    is still the one the client addressed, and the reply is still the one with the client's id.
 
-    The work runs in the context the call had (`contextvars`: the call's log, the remote server's client), and the thread ends with
-    the work. It is counted by the server, and `Server.shutdown` waits for it (bounded) after the engine's connection is closed, so
-    a session that ends leaves none behind."""
+    The work runs in the context the call had (`contextvars`: the call's log, the remote server's client). It is counted by the server, and
+    `Server.shutdown` waits for it (bounded) after the engine's connection is closed, so a session that ends leaves none behind."""
 
     def __init__(self, server: "Server", work: Callable[[], Any]) -> None:
         self._server = server
@@ -141,8 +141,8 @@ class Deferred:
         self.finished = threading.Event()
 
     def begin(self, done: Callable[[Any, Optional[BaseException]], None]) -> None:
-        """Run the work on its own thread and hand `done(result, failure)` its end. Called by the worker that took the command: it
-        returns at once (the thread is only queued to the starter)."""
+        """Run the work on a thread of the server's pool and hand `done(result, failure)` its end. Called by the worker that took the
+        command: it returns at once (the thread is only queued to the starter, or handed to an idle one)."""
         server = self._server
 
         def run() -> None:
@@ -165,8 +165,8 @@ class Deferred:
         if not server._deferred_begun(self):
             self.finished.set()        # the session is ending: there is nobody to answer
             return
-        server.thread_starter.start_built(
-            threading.Thread(target=run, name="invpw-answer-later", daemon=True), could_not_begin)
+        if not server.answer_pool.submit(run, could_not_begin):
+            could_not_begin("the session is ending")
 
 
 class CallLog:
@@ -187,6 +187,21 @@ class CallLog:
 #: The call this thread is answering. Set by `Server.handle` around the
 #: dispatch; each worker thread answers one call at a time.
 _CURRENT_CALL: "contextvars.ContextVar[CallLog]" = contextvars.ContextVar("call")
+
+
+#: Set by the transport's worker (and the served browser's) around `Server.handle`: this caller can take a `Deferred` and post its reply.
+#: A caller that does not set it (a test, a tool) is answered with the result, as it always was.
+_CAN_ANSWER_LATER: "contextvars.ContextVar[bool]" = contextvars.ContextVar("can_answer_later", default=False)
+
+
+@contextlib.contextmanager
+def may_answer_later():
+    """Around a `Server.handle` whose caller posts the reply of a `Deferred` (see `_CAN_ANSWER_LATER`)."""
+    token = _CAN_ANSWER_LATER.set(True)
+    try:
+        yield
+    finally:
+        _CAN_ANSWER_LATER.reset(token)
 
 
 def current_call() -> CallLog:
@@ -316,8 +331,6 @@ class Dispatcher:
     # ── routing ─────────────────────────────────────────────────────────────
     def call(self, method: str, params: Dict) -> Any:
         name = self.METHODS.get(method)
-        if name is not None and self.answers_later(method, params):
-            return self.server.later(lambda: getattr(self, name)(params))
         if name is None:
             # ⛔ NAME THE FEATURE, not just the missing method. "Page has no
             # method X" reads like a bug in this package; "X is part of HAR,
@@ -333,11 +346,17 @@ class Dispatcher:
                  % (self.TYPE, method, method)))
         return getattr(self, name)(params)
 
+    #: The protocol methods of this type that answer on the worker that took them, each with why (a dict, method -> reason): the whole of
+    #: such a method is ONE immediate reply of the engine or bookkeeping, and nothing in it waits for a thing a later command of the client
+    #: brings. Everything else in `METHODS` answers LATER (`answers_later`, `Deferred`). The short list is this one and the default is the
+    #: other way round on purpose: a method that can wait and is not named holds a worker, which is a deadlock at as many pages as the
+    #: transport has workers (issue #592). tests/test_no_command_that_waits_holds_a_worker.py walks the closure of every entry and fails at a wait.
+    AT_ONCE: Dict[str, str] = {}
 
     def answers_later(self, method: str, params: Dict) -> bool:
-        """Whether this call waits for something long and must be answered from a thread of its own (`Deferred`), not by the worker
-        that took it. Nothing does, unless an object says so."""
-        return False
+        """Whether this call is answered from a thread of the server's pool (`Deferred`), not by the worker that took it: every method
+        of `METHODS` that is not in `AT_ONCE`. A method the type does not have is refused at once, by the call itself."""
+        return method in self.METHODS and method not in self.AT_ONCE
 
 
 class Server:
@@ -386,6 +405,8 @@ class Server:
         self._deferred: set = set()
         #: Why a thread the starter was handed could not be started (the last few).
         self.start_errors: list = []
+        #: The threads that work out the answers that come later (`later`).
+        self.answer_pool = AnswerPool(lambda: self.thread_starter)
 
     # ── plumbing ────────────────────────────────────────────────────────────
     @property
@@ -411,14 +432,18 @@ class Server:
     DEFERRED_WAIT_S = 15.0
 
     def later(self, work: Callable[[], Any]) -> Deferred:
-        """The answer of a command whose `work` takes long: a call returns this instead of its result and the transport posts the reply
-        when `work` ends (see `Deferred`). Called from the worker that took the command."""
+        """The answer of a command that can wait: `handle` returns this instead of the result and the transport posts the reply when
+        `work` ends (see `Deferred`). Called from the worker that took the command."""
         return Deferred(self, work)
 
     def _deferred_begun(self, deferred: Deferred) -> bool:
         with self._starter_lock:
             if self._is_shut_down:
                 return False
+            # The starter exists from here: one first asked for after `shutdown` has marked the server would be born stopped, and the
+            # work just taken would never begin.
+            if self._starter is None:
+                self._starter = ThreadStarter(self._start_failed)
             self._deferred.add(deferred)
             return True
 
@@ -429,7 +454,9 @@ class Server:
 
     def _wait_for_deferred(self) -> None:
         deadline = time.monotonic() + self.DEFERRED_WAIT_S
+        # Marked and read in one step: a command that begins after this is refused, so the list read here is the last.
         with self._starter_lock:
+            self._is_shut_down = True
             pending = list(self._deferred)
         for deferred in pending:
             deferred.finished.wait(max(0.0, deadline - time.monotonic()))
@@ -678,9 +705,10 @@ class Server:
         # The engine's connection is closed (the hooks above): an answer still being worked out fails at its next command, and the wait
         # of its own (a measurement) is the only thing left to wait for.
         self._wait_for_deferred()
+        # Stopped only now: the work taken before the mark has been waited for, so its threads have been started.
         with self._starter_lock:
-            self._is_shut_down = True
             starter = self._starter
+        self.answer_pool.stop()
         if starter is not None:
             starter.stop()
 
@@ -715,11 +743,18 @@ class Server:
         # operation reads a parameter: see `variants.py`. A refusal of a
         # command this server does not serve is raised from there.
         params = variants.to_internal(method, params, metadata)
+        # Only a caller that can post a reply from another thread (a transport's worker) is given a `Deferred`; a direct caller
+        # gets the answer itself. And the work of a `Deferred` is never itself one: the flag is down while it runs.
+        defers = _CAN_ANSWER_LATER.get()
+        flag = _CAN_ANSWER_LATER.set(False)
         token = _CURRENT_CALL.set(CallLog(metadata.get("title") or method or ""))
         try:
+            if defers and obj.answers_later(method, params):
+                return self.later(lambda: obj.call(method, params))
             return obj.call(method, params)
         finally:
             _CURRENT_CALL.reset(token)
+            _CAN_ANSWER_LATER.reset(flag)
 
     def handle_root(self, method: str, params: Dict) -> Any:
         raise ProtocolException("the root has no method %r" % method)

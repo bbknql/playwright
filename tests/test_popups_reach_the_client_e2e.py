@@ -10,9 +10,16 @@ The matrix: four ways to open a popup (a `target=_blank` link, the same link wit
 click, `window.open(url, '_blank', 'noopener')`) x the target on the opener's site (`127.0.0.1`) or on another site
 (`localhost`: another site for the engine, no pref needed) x with and without a context route x two transports: the client
 of this wheel in the same process, and the stock Playwright client over `launch_server` (the way the fake web does it).
-Each case: the `page` event arrives within 10 s, the page ends at the target address, answers an `evaluate`, and has an
-opener (`page.opener()`). Stock Firefox (Playwright 1.62) gives an opener in all four kinds, `noopener` included, so this is
+Each case: the `page` event arrives, the page ends at the target address, answers an `evaluate`, and has an opener
+(`page.opener()`). Stock Firefox (Playwright 1.62) gives an opener in all four kinds, `noopener` included, so this is
 asserted for all four; if the engine ever returns None for a noopener kind the test says so.
+
+No case judges how long anything took. The product promises the event once the engine says the popup is ready, and a browser on a
+loaded machine can stand still for some seconds. Two clocks made a red of such a pause, and neither is left:
+* the wait was 10 s, counted from before the click (run 51046901633). It is now the 30 s guard of the whole suite against a hang.
+  The old defect does not pass under it: its popup was thrown away after 20 s, so no wait, however long, saw the event;
+* a page may open a popup only for 5 s after the press of the mouse, so a pause between the press and the release leaves no popup
+  to hand over (run 51057818494). The browsers here keep the gesture until it is used (`GESTURE_NEVER_EXPIRES`).
 
 One extra case proves that the other-site target is really in another process, so that the matrix cannot quietly become a
 same-site test: opening it adds a content process below the test; the same-site target does not. That case has a browser
@@ -37,6 +44,7 @@ from pathlib import Path
 import pytest
 
 from _processes import NAMED_BY_SITE, site_pids
+from _waits import GESTURE_NEVER_EXPIRES
 
 pytestmark = pytest.mark.e2e
 
@@ -44,7 +52,7 @@ OWN, OTHER = "127.0.0.1", "localhost"
 
 #: The browser of the process case starts no content process by itself: no pool of preallocated processes, and no
 #: preloaded New Tab page (which starts a process of its own and, in some countries, one for a Mozilla site). Test-only.
-QUIET_PREFS = dict(NAMED_BY_SITE, **{"dom.ipc.processPrelaunch.fission.number": 0, "browser.newtab.preload": False})
+QUIET_PREFS = {**NAMED_BY_SITE, **GESTURE_NEVER_EXPIRES, "dom.ipc.processPrelaunch.fission.number": 0, "browser.newtab.preload": False}
 KINDS = {
     "a-blank": "a1",
     "a-noopener": "a2",
@@ -155,16 +163,13 @@ def test_a_popup_reaches_the_client(browser, site, kind, target, routed):
             _route(context)
         page = context.new_page()
         page.goto("http://%s:%d/main" % (OWN, site))
-        t0 = time.time()
-        with context.expect_page(timeout=10000) as info:
+        with context.expect_page(timeout=30000) as info:
             page.click("#%s%s" % (KINDS[kind], tag))
         popup = info.value
-        arrived = time.time() - t0
         popup.wait_for_load_state("load", timeout=30000)
         assert popup.url == "http://%s:%d/p" % (host, site), "the popup is at %s" % popup.url
         assert popup.evaluate("document.title") == "t"
         assert popup.opener() is not None, "no opener (stock Firefox gives one for every kind)"
-        assert arrived < 10
     finally:
         context.close()
 

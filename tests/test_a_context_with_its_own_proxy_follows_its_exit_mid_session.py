@@ -307,10 +307,10 @@ def test_the_exit_of_an_endpoint_is_checked_at_most_once_in_the_interval(world):
 def test_a_page_of_a_context_whose_check_is_due_is_answered_from_a_thread_of_its_own(world):
     """The check waits for the measurement of the exit (up to 20 s every 120 s per endpoint), so it must not hold the worker that took the command."""
     context = world.context()
-    assert context.answers_later("newPage", {"pageNumber": 0}) is False, "a page whose check is not due holds no thread"
+    assert context.answers_later("newPage", {"pageNumber": 0}) is True, "newPage is answered on a transport worker (it can wait)"
     world.advance(INTERVAL + 1)
     assert context.answers_later("newPage", {"pageNumber": 0}) is True, "a page whose check is due waits on the worker that took it"
-    assert context.answers_later("close", {}) is False
+    assert context.answers_later("close", {}) is True, "close is answered on a transport worker (it can wait)"
 
 
 def test_a_context_without_a_proxy_of_its_own_is_never_checked(world):
@@ -320,7 +320,7 @@ def test_a_context_without_a_proxy_of_its_own_is_never_checked(world):
     assert isinstance(plain, BrowserContextDispatcher)
     world.advance(10 * INTERVAL)
     mark = world.mark()
-    assert plain.answers_later("newPage", {"pageNumber": 0}) is False
+    assert plain.answers_later("newPage", {"pageNumber": 0}) is True, "newPage is answered on a transport worker (it can wait)"
     world.page(plain)
     assert world.checks == [] and world.moved(mark, plain) == ([], [])
 

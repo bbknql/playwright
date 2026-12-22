@@ -63,6 +63,9 @@ uv add invisible-playwright
 uv run invisible-playwright fetch      # one-time download, sha256-verified: 262 MB, about 550 MB unpacked
 ```
 
+A Linux machine without a desktop (a server, a container) also needs these packages: `sudo apt-get install -y xvfb libgtk-3-0t64 libasound2t64`
+(Debian 12, Ubuntu 22.04: `xvfb libgtk-3-0 libasound2`).
+
 Supported platforms: **Windows x86_64**, **Linux x86_64**. Linux arm64 is no longer supported from firefox-56 (firefox-55 is the last engine built for it).
 
 Then save one of the examples below as `main.py` in `my-project` and run it with `uv run main.py`.

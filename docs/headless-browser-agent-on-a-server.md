@@ -115,6 +115,9 @@ time, so point it at a persisted path:
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /uvx /bin/
 
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends xvfb libgtk-3-0t64 libasound2t64 \
+ && rm -rf /var/lib/apt/lists/*
 RUN uv pip install --system invisible-playwright
 
 # keep the cached engine on a mounted volume so it downloads once
@@ -129,9 +132,11 @@ CMD ["python", "agent.py"]
 docker run --rm -v engine-cache:/engines your-agent-image
 ```
 
-Because the browser is headless already, there is no `xvfb`, no virtual display, no
-window manager to install. That is the whole point of the headless axis being handled at
-the engine level. If you are weighing a function-as-a-service target instead of a
+`headless=True` on Linux draws on a hidden screen that the package starts by itself, so
+there is no display to set up and no `xvfb-run`, but the machine needs the packages the
+image installs above: `xvfb libgtk-3-0t64 libasound2t64` (Debian 13, Ubuntu 24.04 and later; on Debian 12 and Ubuntu 22.04:
+`xvfb libgtk-3-0 libasound2`).
+If you are weighing a function-as-a-service target instead of a
 container, the download-and-unpack weight is the deciding factor, and
 [whether invisible_playwright fits serverless](can-you-run-invisible-playwright-serverless.md)
 walks through where it does and does not.
@@ -189,8 +194,10 @@ server rather than a stock automated browser.
 reputation layer are independent. A real fingerprint on a flagged address still loses;
 you need a clean exit for that half.
 
-**Do I need a virtual display or xvfb on the server?** No. The browser is headless
-already, so there is no attached-display requirement to fake.
+**Do I need a virtual display or xvfb on the server?** You do not set up a display or run
+`xvfb-run`: `headless=True` starts its own hidden screen. The `xvfb` package has to be
+installed, with the GTK and ALSA libraries: `xvfb libgtk-3-0t64 libasound2t64` (Debian 13, Ubuntu 24.04 and later; on Debian 12 and Ubuntu 22.04:
+`xvfb libgtk-3-0 libasound2`).
 
 **Is any of this guaranteed to get through?** No, and treat any tool that claims to be
 as a warning sign. This handles the fingerprint, TLS and driver layer, which is most of

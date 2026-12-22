@@ -69,6 +69,10 @@ download entirely when a compatible binary is already on disk (see
 helps a persistent worker a great deal. It helps a stateless function much less, because
 the thing a function does not keep is exactly the local disk those variables point at.
 
+Where the home folder cannot be written (many functions and service accounts), also set
+`XDG_CACHE_HOME` to a folder that can: Firefox creates a cache folder under it, or under
+`~/.cache` when it is not set, and without it the launch waits until its timeout.
+
 ## The recommendation: a container image or a long-lived worker
 
 The honest home for this tool is somewhere the browser is unpacked once and reused across
@@ -121,6 +125,9 @@ step so the download never lands on a request path:
 ```dockerfile
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /uvx /bin/
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends xvfb libgtk-3-0t64 libasound2t64 \
+ && rm -rf /var/lib/apt/lists/*
 RUN uv pip install --system invisible-playwright
 # Unpack the engine at BUILD time, not per request.
 RUN python -m invisible_playwright fetch

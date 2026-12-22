@@ -11,6 +11,7 @@ import pytest
 import _stack_watchdog
 import _watchdog_log
 from _servers import LocalServer
+from _waits import GESTURE_NEVER_EXPIRES
 from _browser_census import _a_module_leaves_no_browser_open, _the_connections_a_test_made_are_closed_with_it  # noqa: F401  (autouse)
 
 # ── The watchdog that says WHERE it is stuck, while it is still stuck ─────────
@@ -717,12 +718,12 @@ def local_https_page():
 
 @pytest.fixture(scope="module", params=["in-process", "stock-client"])
 def browser(request, firefox_binary):
-    """One browser per transport for the whole file (the popup tests of two files use it)."""
+    """One browser per transport for the whole file. The popup tests of two files use it, so it runs with `GESTURE_NEVER_EXPIRES`."""
     import importlib
     if request.param == "in-process":
         from invisible_playwright import InvisiblePlaywright
 
-        with InvisiblePlaywright(binary_path=firefox_binary, headless=True) as b:
+        with InvisiblePlaywright(binary_path=firefox_binary, headless=True, extra_prefs=GESTURE_NEVER_EXPIRES) as b:
             yield b
         return
     try:     # the stock client (a pinned dev dependency), imported by name: the fork's guard forbids a static import
@@ -732,7 +733,8 @@ def browser(request, firefox_binary):
                     pytrace=False)
     from invisible_playwright._juggler.remote import launch_server
 
-    server = launch_server(headless=True, binary_path=firefox_binary, locale="en-US", timezone="Europe/Rome")
+    server = launch_server(headless=True, binary_path=firefox_binary, locale="en-US", timezone="Europe/Rome",
+                           extra_prefs=GESTURE_NEVER_EXPIRES)
     try:
         with sync_playwright() as p:
             b = p.firefox.connect(server.ws_endpoint)

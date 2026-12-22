@@ -71,6 +71,10 @@ Chromium-specific plumbing you have to translate.
 FROM python:3.11-slim
 COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /uvx /bin/
 
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends xvfb libgtk-3-0t64 libasound2t64 \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY requirements.txt .

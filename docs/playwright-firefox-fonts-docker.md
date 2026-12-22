@@ -42,6 +42,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-noto-color-emoji \
     fonts-liberation \
     fontconfig \
+    xvfb libgtk-3-0t64 libasound2t64 \
     && fc-cache -f \
     && rm -rf /var/lib/apt/lists/*
 
