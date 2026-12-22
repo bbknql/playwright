@@ -48,7 +48,7 @@ def test_a_hundred_waiting_commands_have_a_hundred_threads_at_once_and_none_is_l
     release = threading.Event()
     answered = [threading.Event() for _ in range(count)]
     results = {}
-    before = len(_pool_threads())
+    before = set(threading.enumerate())
     try:
         for n in range(count):
             def work(n=n):
@@ -69,11 +69,9 @@ def test_a_hundred_waiting_commands_have_a_hundred_threads_at_once_and_none_is_l
     unanswered = [n for n in range(count) if not answered[n].wait(BOUND_S)]
     assert not unanswered, "commands that never got their answer: %s" % unanswered[:10]
     assert all(results[n] == (n, None) for n in range(count)), "answers: %r" % [results[n] for n in range(count) if results[n] != (n, None)][:5]
-    left = _join_all(_pool_threads())
+    left = _join_all([t for t in _pool_threads() if t not in before])
     assert not left, "%d threads of the pool are still alive after the linger" % len(left)
-    assert server.answer_pool.alive == 0 and len(_pool_threads()) == before, \
-        "after the linger the pool counts %d and %d threads of its name are alive (before: %d)" % (
-            server.answer_pool.alive, len(_pool_threads()), before)
+    assert server.answer_pool.alive == 0, "after the linger the pool counts %d threads alive" % server.answer_pool.alive
     server.shutdown()
 
 
@@ -104,24 +102,23 @@ def test_a_hundred_contexts_one_after_the_other_leave_no_thread_behind():
         page.released()                                # the context is closed: its pages are released
         assert answered.wait(BOUND_S), "round %d: the command of a closed context never got its answer" % n
         assert len(results) == 1 and isinstance(results[0][1], TargetClosedError), "round %d: answered %r" % (n, results)
-    left = _join_all(_pool_threads())
+    left = _join_all([t for t in _pool_threads() if t not in before])
     assert not left, "%d threads of the pool are still alive after 100 contexts and the linger" % len(left)
     assert server.answer_pool.alive == 0, "the pool counts %d threads alive after 100 contexts and the linger" % server.answer_pool.alive
     server.shutdown()
     extra = _join_all([t for t in threading.enumerate() if t not in before])
     assert not extra, "threads of this test outlived its server: %s" % sorted(t.name for t in extra)
-    assert threading.active_count() == len(before), "the process has %d threads, it had %d before the 100 contexts" % (
-        threading.active_count(), len(before))
 
 
 def test_the_threads_of_the_pool_end_with_the_server_even_when_they_would_linger():
+    before = set(threading.enumerate())
     server = Server()
     answered = threading.Event()
     server.later(lambda: 1).begin(lambda result, failure: answered.set())
     assert answered.wait(BOUND_S), "the answer never came"
     assert server.answer_pool.linger >= 10, "the linger of a pool is a matter of seconds, here %s" % server.answer_pool.linger
     server.shutdown()
-    left = _join_all(_pool_threads())
+    left = _join_all([t for t in _pool_threads() if t not in before])
     assert not left, "%d threads of the pool outlived the shutdown of their server" % len(left)
     assert server.answer_pool.alive == 0, "the pool counts %d threads after the shutdown" % server.answer_pool.alive
 

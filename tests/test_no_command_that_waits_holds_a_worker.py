@@ -43,6 +43,8 @@ ALLOWED_CORE: Dict[str, str] = {
     "lifecycle.went_to": "records, under the lifecycle's own lock, where a navigation's request went: bookkeeping",
 }
 ALLOWED_CORE_CEILING = 1
+ANSWERED_BY_THE_PARENT_ALONE_CEILING = 11
+WRITTEN_WITHOUT_WAITING_CEILING = 1
 
 #: The engine commands an AT_ONCE handler may send and wait for: Juggler answers each from the parent process alone, never after
 #: `_contentMux` (the page's process, which a dialog or a held request stops). Read in the Juggler of firefox-77,
@@ -385,6 +387,9 @@ def test_each_engine_command_let_through_is_still_sent_and_has_a_reason():
     unused += sorted(set(WRITTEN_WITHOUT_WAITING) - {name for how, name in sent if how == "send_async"})
     assert not unused, "no AT_ONCE handler sends these commands any more, remove them from the closed lists: %s" % unused
     assert all(why.strip() for why in [*ANSWERED_BY_THE_PARENT_ALONE.values(), *WRITTEN_WITHOUT_WAITING.values()])
+    for name, entries, ceiling in (("ANSWERED_BY_THE_PARENT_ALONE", ANSWERED_BY_THE_PARENT_ALONE, ANSWERED_BY_THE_PARENT_ALONE_CEILING),
+                                   ("WRITTEN_WITHOUT_WAITING", WRITTEN_WITHOUT_WAITING, WRITTEN_WITHOUT_WAITING_CEILING)):
+        assert len(entries) <= ceiling, "%s has %d entries and can only shrink (ceiling %d): %s" % (name, len(entries), ceiling, sorted(entries))
 
 
 def test_the_allowed_calls_of_the_core_only_shrink_and_each_is_still_used():

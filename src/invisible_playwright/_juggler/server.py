@@ -110,8 +110,6 @@ class DisposableDispatcher(Dispatcher):
     """
 
     TYPE = "Disposable"
-    #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
-
     METHODS = {"dispose": "op_dispose"}
 
     def __init__(self, server, parent, undo) -> None:
