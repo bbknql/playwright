@@ -4,7 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.65.0] - 2026-12-22
+## [77.65.0] - 2026-12-22
+
+### Version number
+- **The first number of the version is now the number of the engine** (`77` is `firefox-77`); the second is the package's own and grows
+  with each release. This release follows 0.64.1: no 0.65.0 was published. A requirement that stops below 1 (`invisible-playwright<1`) must
+  change its limit.
 
 ### Added
 - `InvisiblePlaywright(viewport={"width": 1280, "height": 720})`, sync and async, also with `profile_dir=`: the size of the pages the launch
