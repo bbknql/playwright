@@ -280,3 +280,81 @@ jobs:
               sys.exit(1)
           print(f"{passed} tests ran")
           PY
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Issue #635 (Codex Cloud, Debian 13, no display, a read-only home): every launch of 0.59.0 and 0.60.0 ended with `the browser exited during startup`
+  # and Firefox's own `Could not find profile folder.` The core's sweep of the session directories of a shared /tmp judged a session by whether its pid is
+  # alive in ITS pid namespace, and removed the live profile of a session of another one. The `install` job above cannot see it: one browser, on the
+  # runner's own namespace, with a display from xvfb-run. This job is the environment of the report, with the package a user gets from the index:
+  # a debian:trixie container (by digest), root, HOME a read-only mount, no DISPLAY and no Xvfb, TMPDIR a directory of the workspace, the package installed
+  # with uv into a fresh venv, and two sessions, each in a pid namespace of its own (`unshare --pid --fork --mount-proc`), on the one TMPDIR.
+  # tests/test_sessions_in_other_pid_namespaces_e2e.py is red when either Firefox exits at startup, a live profile disappears, or the log holds
+  # `Could not find profile folder`.
+  #
+  # `docker run --privileged` from a step, not `container:` on the job: the namespaces need CAP_SYS_ADMIN, a procfs mount that Docker's default profile
+  # refuses, and a bind mount for the read-only home; the options of a `container:` job could carry the same flags, but its steps run actions inside the
+  # image (node, git) and the image of the report has neither. The runner is a machine of one job.
+  #
+  # After `install`: the index has served the version (its wait), and a version that does not install is already red there.
+  # ─────────────────────────────────────────────────────────────────────────────
+  pid-namespaces:
+    name: debian 13 container - two sessions in two PID namespaces on one /tmp
+    needs: install
+    if: ${{ (github.event.inputs.source || 'index') == 'index' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # `debian:trixie` (Debian 13), the index of the tag read from Docker Hub's registry on 2026-12-01. Moving it is a decision: the image is what the
+      # test runs on, and a new digest is a new Debian point release.
+      DEBIAN_IMAGE: debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5 (v5.6.0)
+        with: { python-version: '3.11' }
+
+      # The version of the ledger pull request, as in the `install` job (the same script, the same reasoning there): the test installs exactly that one.
+      - name: the version this ledger pull request records
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_SHA" "$HEAD_SHA"
+          git show "$BASE_SHA:PUBLISHED.json" > "$RUNNER_TEMP/ledger-base.json"
+          git show "$HEAD_SHA:PUBLISHED.json" > "$RUNNER_TEMP/ledger-head.json"
+          version="$(python scripts/ci_ledger_added_versions.py --base "$RUNNER_TEMP/ledger-base.json" --head "$RUNNER_TEMP/ledger-head.json" --tree-pyproject pyproject.toml)"
+          echo "INVPW_E2E_VERSION=$version" >> "$GITHUB_ENV"
+          echo "::notice::this ledger pull request records invisible-playwright $version"
+
+      - name: Two sessions in two PID namespaces, in a Debian 13 container
+        shell: bash
+        run: |
+          set -o pipefail   # or the tee below would swallow pytest's exit code
+          docker run --rm --privileged \
+            --volume "$GITHUB_WORKSPACE:/work:ro" --workdir /work \
+            --env INVPW_E2E_VERSION \
+            "$DEBIAN_IMAGE" \
+            bash scripts/ci_pid_namespaces_in_debian.sh tests/test_sessions_in_other_pid_namespaces_e2e.py | tee e2e-report.txt
+
+      # A run whose test SKIPPED or never ran is not a pass (see the `install` job): the one e2e test of the file must have passed.
+      - name: Refuse a run in which nothing actually ran
+        shell: bash
+        run: |
+          python - <<'PY'
+          import pathlib, re, sys
+          report = pathlib.Path("e2e-report.txt")
+          if not report.is_file():
+              print("no report written; the step above did not run", file=sys.stderr)
+              sys.exit(1)
+          text = report.read_text(encoding="utf-8", errors="ignore")
+          m = re.search(r"(\d+) passed", text)
+          passed = int(m.group(1)) if m else 0
+          if passed < 1 or " skipped" in text.splitlines()[-1]:
+              print(f"{passed} test(s) passed (expected 1, none skipped) - a suite that skipped itself is not a pass", file=sys.stderr)
+              sys.exit(1)
+          print(f"{passed} tests ran")
+          PY

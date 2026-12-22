@@ -35,7 +35,7 @@ import pytest
 from invisible_core import install_job
 
 HERE = Path(__file__).resolve().parent
-E2E_FILES = ("test_release_e2e.py", "test_upgrade_e2e.py")
+E2E_FILES = ("test_release_e2e.py", "test_sessions_in_other_pid_namespaces_e2e.py", "test_upgrade_e2e.py")
 
 #: What the copies must cover: the core's one definition (core 50.48.0), the
 #: interpreter's variables and every variable its library reads. These test
