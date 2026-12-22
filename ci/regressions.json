@@ -5171,5 +5171,38 @@
   "fix": "oss-invisible/playwright@7332bca3e3c5fd3069e9c95bd7e26daa957f859e",
   "pr": "oss-invisible/playwright#739",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_doh_of_the_lab_sends_the_a_asked_first_after_the_aaaa_over_h2_and_each_later_pair_as_the_first",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind a road the DoH of the dualstack lab answered the A and the AAAA of a name in the order they were asked, so the family of the first connection was decided by the machine inside the 25 ms Happy Eyeballs waits for the AAAA while the column was judged against IPv6; in run 51004649448 (e2e, dualstack, linux, pair 5), cell proxy-socks5-none-v6first, tcp.dual read ours=ok/4/h2 retail=ok/6/h2",
+  "fix": "oss-invisible/playwright@78c762ca650005f835829687ea7d6717dc007fab",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_doh_of_the_lab_sends_the_a_after_the_aaaa_over_h1_and_the_aaaa_of_another_connection_wakes_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the same defect for a DoH connection of h1.1: nothing ordered the A after the AAAA of the same name",
+  "fix": "oss-invisible/playwright@78c762ca650005f835829687ea7d6717dc007fab",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_every_cell_judged_on_a_declared_family_has_its_answers_ordered_by_the_lab_or_is_the_race_or_asks_no_aaaa",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "cells of the dualstack matrix with a road judged the first connection to a name against a declared family while nothing in the lab decided which of the two answers came first",
+  "fix": "oss-invisible/playwright@78c762ca650005f835829687ea7d6717dc007fab",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
  }
 ]
