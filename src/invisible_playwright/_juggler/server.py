@@ -2828,7 +2828,7 @@ _REQUEST_END_LOCK = threading.Lock()
 def _one_per_cookie(headers: List[Dict]) -> List[Dict]:
     """The response's headers with one entry for each ``Set-Cookie`` line.
 
-    Gecko hands all of them over as one value, joined by ``\n``. Playwright
+    Gecko hands all of them over as one value, joined by ``\\n``. Playwright
     documents that ``Set-Cookie`` appears as many times in the array, and as one
     entry ``sizes()`` missed the bytes of the other names. No other header is
     split on ``,`` as Playwright's ``parseMultivalueHeaders`` does: the comma is
