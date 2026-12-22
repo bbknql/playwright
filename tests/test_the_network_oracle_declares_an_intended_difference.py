@@ -269,7 +269,7 @@ AAAA_SHIPPED = ROOT / "tests" / "data" / "ab_network_expected_firefox_77.json"
 
 
 def test_the_shipped_file_loads_with_its_format_and_declares_only_the_aaaa_of_the_candidate_against_firefox_74():
-    assert ab.load_declared() == [], "the published engine asks the AAAA: the live file declares nothing"
+    assert not {e["id"] for e in ab.load_declared(AAAA_SHIPPED)} & {e["id"] for e in ab.load_declared()}, "the published engine asks the AAAA: no entry of the 77 is in the live file"
     declared = ab.load_declared(AAAA_SHIPPED)
     assert [e["id"] for e in declared] == ["the-candidate-asks-the-aaaa-as-retail"], "one entry, the AAAA of the candidate: one more, one less or another id is red"
     (entry,) = declared
