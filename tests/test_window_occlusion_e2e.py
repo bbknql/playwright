@@ -95,7 +95,7 @@ from _evidence_on_failure import FailureEvidence
 from _os_focus import a_display_of_its_own
 from _waits import watch
 from _window_sessions import DEADLINE_S, in_a_thread_of_its_own, launch, wait_for_condition
-from _x_visibility import XVisibility, control_sees_hidden, pointer_or_focus_moved, product_stays_visible
+from _x_visibility import COVER_DISPLAY_SCREEN, XVisibility, control_sees_hidden, pointer_or_focus_moved, product_stays_visible
 
 pytestmark = pytest.mark.e2e
 
@@ -467,6 +467,17 @@ class CoveringOnX:
         self.first = wait_for_condition(covered, lambda: self.x.window_titled(COVERED_TITLE), lambda window: window is not None,
                                         "arrangement: no single viewable toplevel is titled %r" % COVERED_TITLE).history[-1][1]
         self.visibility = self.x.watch(self.first)
+        sys.stderr.write(self.occ_line(covered) + "\n")
+
+    def occ_line(self, covered):
+        """One line of fixed fields, the window X holds for the covered toplevel against what its page reads of it (the product's declaration): the X geometry of the toplevel and of the root, and the page's
+        ``outerWidth``/``outerHeight``, ``innerWidth``/``innerHeight``, ``screen.width``/``height``, ``availWidth``/``availHeight``, ``screenX``/``screenY`` and ``devicePixelRatio``."""
+        window, root = self.x.geometry(self.first), self.x.geometry(self.x.root)
+        page = covered.evaluate("() => [window.outerWidth, window.outerHeight, window.innerWidth, window.innerHeight, screen.width, screen.height, screen.availWidth, screen.availHeight, "
+                                "window.screenX, window.screenY, window.devicePixelRatio]")
+        return ("OCC x_window=%s x_root=%s page_outer=%sx%s page_inner=%sx%s page_screen=%sx%s page_avail=%sx%s page_screen_xy=%s,%s page_dpr=%s" % (
+            "%sx%s+%s+%s+border%s" % (window["width"], window["height"], window["x"], window["y"], window["border"]) if window else None,
+            "%sx%s" % (root["width"], root["height"]) if root else None, *page))
 
     def cover_the_window_and_read_back(self):
         """Creates the cover (an override-redirect window of the test's own, the pointer outside it, no focus asked), raises it, reads the stacking, the
@@ -626,7 +637,7 @@ def the_display(monkeypatch):
     if sys.platform == "win32":
         yield None
         return
-    with a_display_of_its_own(monkeypatch) as display:
+    with a_display_of_its_own(monkeypatch, COVER_DISPLAY_SCREEN) as display:
         x = XVisibility(display)
         try:
             x.warp_pointer_to_the_corner()      # before any session starts: no toplevel is under the pointer, none gets a crossing from it

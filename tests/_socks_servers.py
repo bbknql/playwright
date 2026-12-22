@@ -27,10 +27,10 @@ documentation NUMBER of its own, so the datagrams of the measurement are told ap
 
 Everything is on loopback, so the "exit address" is made observable and
 controllable instead of real: the TCP exit is what the gateway declares
-(``declare_exit``) and the lab answers when the product asks "what is my address"
-through it (``tests/_lab_egress.py``; the product asks HTTPS, which no gateway can
-answer as the service; the plain-HTTP endpoint ``api.ipify.org:80`` is still
-answered here for the tests that ask it), and the UDP exit is what the fake STUN server puts in its XOR-MAPPED-ADDRESS.
+(``declare_exit``) and the echo of the lab (``tests/_lab_echo.py``) answers when the product asks "what is my address"
+THROUGH the gateway: the gateway carries the CONNECT to the echo, after its own rules, from a source address of its own (``127.0.0.N``), and the echo reads the exit
+of that source in the table of the NAT of the lab (the plain-HTTP endpoint ``api.ipify.org:80`` is still answered by the gateway itself for the tests that ask it),
+and the UDP exit is what the fake STUN server puts in its XOR-MAPPED-ADDRESS.
 Both are chosen by the test (``tcp_exit`` and ``udp_exit`` arguments).
 
 HERMETIC: a gateway of this module carries a CONNECT or a datagram only to the LAB (:func:`is_lab_destination`: loopback, the
@@ -67,7 +67,11 @@ import socket
 import struct
 import threading
 import time
+import weakref
 from typing import Callable, Dict, List, Optional, Set, Tuple
+
+from _lab_echo import NoRoute, connect, route
+from _servers import LISTEN_QUEUE
 
 #: The name the product's STUN probe sends through the relay. The relay maps it
 #: to the fake STUN server; every other destination is the lab's to carry or is refused (``LabGuard``).
@@ -97,11 +101,12 @@ _MAGIC = b"\x21\x12\xa4\x42"
 
 
 # ----------------------------------------------------------------------------------------------------------------
-#  The exit of a proxy that relays CONNECTs. The question "where do I leave from" is HTTPS (api64.ipify.org:443), and no gateway
-#  of the tests can answer a TLS request as the service. A gateway of this module is hermetic (a CONNECT outside the lab is refused, see
-#  ``LabGuard``), so the question could not reach the internet through it anyway; but the product would then be told no exit at all. So such a
-#  proxy DECLARES its exit (``declare_exit``) and ``tests/_lab_egress.DeclaredExit`` answers the question with it; and as a backstop each of
-#  them refuses the question itself (``asks_the_world``), which records it and makes the test fail (``nobody_asked_the_world``), so that a
+#  The exit of a proxy that relays CONNECTs. The question "where do I leave from" is HTTPS (the echoes of the core, by name and by address, and the twin
+#  of each on port 80), and no gateway of the tests can answer a TLS request as the service. A gateway of this module is hermetic (a CONNECT outside the lab
+#  is refused, see ``LabGuard``), so the question could not reach the internet through it. So such a proxy DECLARES its exit (``declare_exit``: a row of the
+#  NAT of the lab, with a source address of its own), and the CONNECT of the question is judged by the rules the proxy applies to any destination and then carried
+#  to the ONE echo of the lab (``tests/_lab_echo.py``) from that source, which tells the echo whose exit to answer. A proxy that declared nothing has no row and
+#  no route to the echo: it refuses the question itself (``asks_the_world``), which records it and makes the test fail (``nobody_asked_the_world``), so that a
 #  proxy that forgot to declare is a red with its name and not a flaky green.
 # ----------------------------------------------------------------------------------------------------------------
 #: The NAMES of the services of the core that tell a caller its address (``invisible_core._geo._NAME_ECHOES``), written here:
@@ -125,6 +130,8 @@ _DECLARED_EXITS: Dict[str, str] = {}
 #: The IPv6 exit of such a proxy, for the one that has both families (``declare_exit(server, exit_ip, exit_ip6)``): the echoes of IPv6 and the address a
 #: site sees answer it, as the exit of a dual-stack network does.
 _DECLARED_EXITS6: Dict[str, str] = {}
+#: ``host:port`` of such a proxy -> the source address of the NAT of the lab it connects to the echo from (``tests/_lab_echo.py``).
+_ECHO_SOURCES: Dict[str, str] = {}
 #: The questions of the exit that reached a forwarding proxy and were refused there: one sentence each, until a test reads them.
 _WORLD_QUESTIONS: List[str] = []
 
@@ -135,15 +142,39 @@ def _endpoint(server: str) -> str:
 
 
 def declare_exit(server: str, exit_ip: str, exit_ip6: Optional[str] = None) -> None:
-    """The proxy at ``server`` relays CONNECTs and says its exit is ``exit_ip`` (and ``exit_ip6`` over IPv6, when it has that family too)."""
-    _DECLARED_EXITS[_endpoint(server)] = exit_ip
+    """The proxy at ``server`` relays CONNECTs and says its exit is ``exit_ip`` (and ``exit_ip6`` over IPv6, when it has that family too).
+
+    The exit is a row of the NAT of the lab (``tests/_lab_echo.py``): the proxy is given a source address of its own (``127.0.0.N``, :func:`echo_source_of`), and the echo
+    the question of the exit goes to answers a connection that came from that address with this exit. The proxy carries the question there when it is asked
+    (:meth:`Gateway._connect`, :class:`Socks5TcpOnly`, ``_http_proxy.HttpProxy``); nothing answers it for the proxy."""
+    from _lab_echo import allocate, declare
+
+    key = _endpoint(server)
+    _DECLARED_EXITS[key] = exit_ip
     if exit_ip6 is not None:
-        _DECLARED_EXITS6[_endpoint(server)] = exit_ip6
+        _DECLARED_EXITS6[key] = exit_ip6
+    else:
+        _DECLARED_EXITS6.pop(key, None)
+    source = _ECHO_SOURCES.get(key)
+    if source is None:
+        source = _ECHO_SOURCES[key] = allocate()
+    declare(source, exit_ip, exit_ip6)
 
 
 def forget_exit(server: str) -> None:
-    _DECLARED_EXITS.pop(_endpoint(server), None)
-    _DECLARED_EXITS6.pop(_endpoint(server), None)
+    from _lab_echo import release
+
+    key = _endpoint(server)
+    _DECLARED_EXITS.pop(key, None)
+    _DECLARED_EXITS6.pop(key, None)
+    source = _ECHO_SOURCES.pop(key, None)
+    if source is not None:
+        release(source)
+
+
+def echo_source_of(server: Optional[str]) -> Optional[str]:
+    """The source address (``127.0.0.N``) the proxy at ``server`` connects to the echo of the lab from, or None when it declared no exit."""
+    return _ECHO_SOURCES.get(_endpoint(server)) if server else None
 
 
 def declared_exit6_of(server: Optional[str]) -> Optional[str]:
@@ -242,6 +273,21 @@ def lab_refusal(host: str, own: Optional[Set[str]] = None) -> Optional[str]:
         return None
     return ("%s is not loopback, not in a documentation range and not one of the %d addresses of this host's interfaces %s"
             % (address.compressed, len(own), read_at))
+
+
+#: What the guard writes for a name the resolver of the lab does not know (a real proxy answers "host unreachable", SOCKS5 reply 4, when its resolver has no answer).
+UNKNOWN_NAME_REASON = "a name the resolver of the lab does not know"
+
+
+def is_name(host: str) -> bool:
+    """True when ``host`` (as a SOCKS5 client sent it) is a NAME a proxy has to resolve: not an IP literal and not ``localhost`` (the system's own name, which
+    the lab carries as it is)."""
+    text = host.strip().strip("[]").split("%", 1)[0].rstrip(".").lower()
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return not (text == "localhost" or text.endswith(".localhost"))
+    return False
 
 
 def is_lab_destination(host: str) -> bool:
@@ -407,12 +453,40 @@ class FakeStun:
         self._sock.close()
 
 
+#: What :meth:`Gateway.udp_from_now` takes, and what each does to the UDP ASSOCIATEs that arrive from then on.
+UDP_MODES = ("relay", "refuse", "hold", "drop")
+
+
+class AssociateAfterSwitch:
+    """One UDP ASSOCIATE the gateway received after :meth:`Gateway.udp_from_now`, and what happened to it. The events are set by the gateway, so a test
+    waits for what it needs to have happened instead of for a time: ``arrived`` (the request was read and recorded), ``discarded`` (``drop``: a datagram
+    of the client was read and thrown away; ``datagrams_discarded`` counts them), ``released`` (the control connection of this association ended on the
+    gateway's side, whatever the mode)."""
+
+    def __init__(self, mode: str):
+        self.mode = mode
+        self.arrived = threading.Event()
+        self.discarded = threading.Event()
+        self.released = threading.Event()
+        self.datagrams_discarded = 0
+
+
+class _Association:
+    """What a UDP association knows about its own end: ``lock`` is taken by every send through its sockets and by the close of them, and ``finished`` is set
+    (under it) by the end of the control connection before the sockets are closed."""
+
+    def __init__(self, index: int):
+        self.index = index
+        self.lock = threading.Lock()
+        self.finished = False
+
+
 class Gateway:
-    """A SOCKS5 server. ``udp`` is ``"relay"`` or ``"refuse"`` (reply code 7)."""
+    """A SOCKS5 server. ``udp`` is ``"relay"`` or ``"refuse"`` (reply code 7); :meth:`udp_from_now` changes it for the associations that come later."""
 
     #: Whether this gateway relays the CONNECTs that are not special (to the lab: it is hermetic): such a gateway declares ``tcp_exit`` as its exit
-    #: (``declare_exit``). A subclass that refuses everything but loopback (``tests/_doh_servers.DohGateway``) sets False: it cannot carry the
-    #: question of the exit anywhere, and the question is left to what answers it.
+    #: (``declare_exit``) and carries the question of the exit to the echo of the lab. A subclass that refuses everything but loopback
+    #: (``tests/_doh_servers.DohGateway``) sets False: it declares no exit, has no route to the echo and refuses the question.
     forwards_for_real = True
     #: The name of the folder of the record of what this gateway refused under ``$RUNNER_TEMP/invpw-evidence/`` (a subclass may name its own).
     evidence_name = "socks5-gateway"
@@ -421,9 +495,18 @@ class Gateway:
                  user: Optional[str] = None, password: Optional[str] = None,
                  relay_host: str = "127.0.0.1", rtt_ms: int = 0,
                  exit_host: str = "127.0.0.1", tcp_data_delay: bool = False, stun_answers: bool = True,
-                 tcp_from_exit: bool = False, exit_ip6: Optional[str] = None):
+                 tcp_from_exit: bool = False, exit_ip6: Optional[str] = None,
+                 resolver: Optional[Callable[[str], Optional[str]]] = None):
         assert udp in ("relay", "refuse")
         self.udp = udp
+        #: What the UDP ASSOCIATEs received after :meth:`udp_from_now` met, in order (see :class:`AssociateAfterSwitch`); empty until the policy is changed.
+        self.associates_after_switch: List[AssociateAfterSwitch] = []
+        self._switched = False
+        self._switch_lock = threading.Lock()
+        #: How this gateway resolves a NAME it is asked to reach, as a real proxy does with its resolver: ``resolver(name)`` is the address of the name, or None
+        #: when it does not know it. The lab has ONE table of names, the zone of the FakeDoh (``FakeDoh.address_of``): a test gives that, never another table
+        #: and never the system's resolver. None, the default: a resolver that knows no name (every name but ``localhost`` is host unreachable).
+        self.resolver = resolver
         #: False: the relay carries the datagrams but the fake STUN server is mute (its requests are dropped).
         self.stun_answers = stun_answers
         #: The round trip to this gateway, in seconds: every answer on the control connection waits for it, and each
@@ -501,15 +584,20 @@ class Gateway:
         #: The local port of the socket each granted association sends from: what a server behind the gateway sees as the port
         #: of the relay, and what tells a datagram that went by the relay from one that came direct from this host.
         self.exit_ports: List[int] = []
-        #: A datagram the relay could not send (a socket that raised): said here and in the report of a test, never mute.
+        #: A datagram the relay could not send while its association was alive (a socket that raised): said here and in the report of a test, never mute.
         self.send_errors: List[str] = []
+        #: A datagram that was to leave through the sockets of an association after that association ended, as (index in ``associations``, what it was):
+        #: dropped as a real relay drops it (RFC 1928 section 7: the association ends with its TCP control connection), and said here, never in ``send_errors``.
+        self.dropped_after_end: List[Tuple[int, str]] = []
+        #: The state of each association by its relay socket (a send finds the association it belongs to by the socket it sends from).
+        self._ends: "weakref.WeakKeyDictionary[socket.socket, _Association]" = weakref.WeakKeyDictionary()
         #: The hosts the relay forwards a datagram to (the fake STUN server aside), among the lab's; None: any host of the lab. It only narrows: a host
         #: that is not the lab's is never forwarded (``guard``).
         self.forward_only_to: Optional[Set[str]] = None
         self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._listener.bind(("127.0.0.1", 0))
-        self._listener.listen(32)
+        self._listener.listen(LISTEN_QUEUE)
         self.port: int = self._listener.getsockname()[1]
         self._closed = False
         if self.forwards_for_real:
@@ -540,8 +628,13 @@ class Gateway:
         """The endpoint dict the core takes: ``{"server": ..., [credentials]}``."""
         return dict({"server": self.server}, **self.credentials)
 
+    #: The exit this gateway had declared when it was closed (None: it declared none, or it is not closed). ``close`` takes the declaration away (the row of the NAT and its source go back to the lab), and what a test asks of the lab after a gateway
+    #: was killed (``_doh_servers.expected_form``: the form of the road the core measured while it was alive) is read from here.
+    exit_when_closed: Optional[str] = None
+
     def close(self) -> None:
         self._closed = True
+        self.exit_when_closed = declared_exit_of(self.server) or self.exit_when_closed       # a second close finds nothing declared any more
         forget_exit(self.server)
         for s in (self._listener,):
             try:
@@ -603,6 +696,43 @@ class Gateway:
 
     def __exit__(self, *exc) -> None:
         self.close()
+
+    # --- the policy of the UDP ASSOCIATE, from an instant on ------------------
+    def udp_from_now(self, mode: str) -> None:
+        """Change what the UDP ASSOCIATEs that arrive FROM NOW do; an association that is already open stays as it is (its relay lives, its datagrams
+        come back). ``mode`` is one of the classes seen on real proxies:
+
+        * ``"refuse"``: the ASSOCIATE is answered with reply 7 ("command not supported"), as a proxy does that refuses it on one entry
+          point while another entry point of the same service accepts it;
+        * ``"hold"``: the ASSOCIATE is read and never answered, and the control connection stays open until the CLIENT closes it (no time is
+          kept by the gateway), as a proxy does that keeps the request waiting instead of refusing it;
+        * ``"drop"``: the ASSOCIATE is accepted with a valid BND address, but no datagram ever comes back to the client (the gateway reads the
+          datagrams and throws them away), as a proxy does that accepts the association and carries nothing;
+        * ``"relay"``: the ASSOCIATE is granted and the relay carries the datagrams (back to what the gateway was made with).
+
+        Every ASSOCIATE received after this call, whatever the mode, is counted in :attr:`udp_associates_after_switch` and recorded in
+        :attr:`associates_after_switch` with the events of what happened to it. Any other value is a ``ValueError``."""
+        if mode not in UDP_MODES:
+            raise ValueError("udp_from_now: %r is not a mode of the UDP ASSOCIATE; the modes are %s" % (mode, ", ".join(repr(m) for m in UDP_MODES)))
+        with self._switch_lock:
+            self.udp = mode
+            self._switched = True
+
+    @property
+    def udp_associates_after_switch(self) -> int:
+        """The UDP ASSOCIATEs received since the first call of :meth:`udp_from_now`, whatever the mode (refused and held ones count too); 0 before it."""
+        with self._switch_lock:
+            return len(self.associates_after_switch)
+
+    def _policy_of_this_associate(self) -> Tuple[str, Optional[AssociateAfterSwitch]]:
+        """The mode this ASSOCIATE meets and, when the policy has been changed, its record (taken together, so the count and the mode agree)."""
+        with self._switch_lock:
+            mode = self.udp
+            if not self._switched:
+                return mode, None
+            record = AssociateAfterSwitch(mode)
+            self.associates_after_switch.append(record)
+            return mode, record
 
     # --- the TCP side --------------------------------------------------------
     def _request(self, kind: str, detail: str = "") -> None:
@@ -712,11 +842,21 @@ class Gateway:
         """Where a CONNECT that is not a special one really goes. A subclass maps a name to a local server."""
         return host, port
 
+    def _resolve(self, name: str) -> Optional[str]:
+        """The address ``name`` has for this gateway (its ``resolver``), or None."""
+        return self.resolver(name) if self.resolver is not None else None
+
     def _admits(self, host: str, port: int, atyp: int, protocol: str, target: Optional[Tuple[str, int]] = None) -> bool:
         """Whether the gateway carries a CONNECT (``protocol`` ``"tcp"``) or a datagram (``"udp"``) to ``host``:``port`` (as received; ``atyp`` is its SOCKS5
         address type), or to ``target`` (host, port) when it is mapped elsewhere: only the lab's, and the rest is refused and recorded (``guard``). A subclass may narrow
         it (never widen it: call this one first)."""
         return self.guard.admits(host, port, atyp, protocol, target)
+
+    def _echo_route(self, host: str, port: int) -> Optional[Tuple[str, int]]:
+        """Where the question of the exit goes (the echo of the lab, ``tests/_lab_echo.py``) when ``host``:``port`` is one of its destinations and this gateway declared an
+        exit, else None (the question is then refused, :func:`asks_the_world`). Raises :class:`NoRoute` for an echo of a family the exit does not have."""
+        source = echo_source_of(self.server) if self.forwards_for_real else None
+        return route(source, host, port) if source is not None else None
 
     def _open_upstream(self, target: Tuple[str, int]) -> socket.socket:
         """The TCP connection of a CONNECT: from ``exit_host`` when ``tcp_from_exit``, else from wherever the system chooses."""
@@ -751,15 +891,30 @@ class Gateway:
             self._send(c, b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\n"
                       b"Connection: close\r\n\r\n%s" % (len(body), body))
             return
-        if self.forwards_for_real and asks_the_world(self.server, host, port):
-            self._send(c, self._reply(2))      # not allowed: the exit of this gateway is declared, it is not asked of the internet
+        try:
+            echo = self._echo_route(host, port)
+        except NoRoute:
+            self._send(c, self._reply(4))      # host unreachable: an echo of IPv6 and the exit of this gateway has no IPv6
             return
+        if echo is None and self.forwards_for_real and asks_the_world(self.server, host, port):
+            self._send(c, self._reply(2))      # not allowed: the question reached a gateway with no exit declared, it is not asked of the internet
+            return
+        atyp = getattr(_REQUEST, "atyp", 3)
         target = self._target(host, port)
-        if not self._admits(host, port, getattr(_REQUEST, "atyp", 3), "tcp", target):
+        if target == (host, port) and echo is not None:
+            target = echo                      # the question of the exit: carried to the echo of the lab, and judged as the echo
+        elif target == (host, port) and is_name(host):
+            address = self._resolve(host)      # a name is resolved as a real proxy does, with the one table of the lab, and judged as its address
+            if address is None:
+                self.guard.refuse(host, port, atyp, "tcp", reason=UNKNOWN_NAME_REASON)
+                self._send(c, self._reply(4))  # host unreachable: the resolver of the lab has no answer
+                return
+            target = (address, port)
+        if not self._admits(host, port, atyp, "tcp", target):
             self._send(c, self._reply(2))      # not allowed: the gateway carries nothing outside the lab
             return
         try:
-            up = self._open_upstream(target)
+            up = connect(echo_source_of(self.server), target) if target == echo else self._open_upstream(target)
         except OSError:
             self._send(c, self._reply(5))
             return
@@ -795,7 +950,7 @@ class Gateway:
     def _later(self, fn, what: str = "a datagram") -> None:
         """Run ``fn`` after half the round trip (at once on loopback). A send that fails is RECORDED in ``send_errors`` (a
         silent one hid that Windows cannot send from 127.0.0.1 to an address of its own host: WinError 10051), except on a gateway
-        that is already closed."""
+        that is already closed. A send through the sockets of an association goes by ``_through``, which keeps it from meeting their close."""
         def run() -> None:
             try:
                 fn()
@@ -804,11 +959,29 @@ class Gateway:
                     self.send_errors.append("%s: %s %s" % (what, type(e).__name__, e))
         threading.Timer(self.rtt / 2, run).start() if self.rtt else run()
 
+    def _through(self, association: Optional["_Association"], fn, what: str) -> None:
+        """``_later`` for a send through the sockets of ``association`` (None: one that belongs to none, which is ``_later`` as it is). ``fn`` runs under the
+        lock of the association and only while it is alive: when its control connection has ended (``_associate`` marks it finished before it closes the
+        sockets) the datagram is dropped, as a real relay drops it (RFC 1928 section 7), and recorded in ``dropped_after_end``, never in ``send_errors``.
+        An OSError of a send of a live association is still recorded in ``send_errors``."""
+        if association is None:
+            self._later(fn, what)
+            return
+
+        def guarded() -> None:
+            with association.lock:
+                if association.finished:
+                    self.dropped_after_end.append((association.index, what))
+                    return
+                fn()
+        self._later(guarded, what)
+
     def _deliver(self, relay: socket.socket, to: Tuple[str, int], host: str, port: int, payload: bytes) -> None:
-        """Wrap ``payload`` as coming from ``host``:``port`` (an IPv4 literal, or an IPv6 one: ATYP 4) and send it back to the client."""
+        """Wrap ``payload`` as coming from ``host``:``port`` (an IPv4 literal, or an IPv6 one: ATYP 4) and send it back to the client from ``relay``.
+        The association of ``relay`` decides whether it leaves: one that has ended (its control connection closed) drops it, recorded in ``dropped_after_end``."""
         header = (b"\x00\x00\x00\x04" + socket.inet_pton(socket.AF_INET6, host)) if ":" in host else (b"\x00\x00\x00\x01" + socket.inet_aton(host))
         data = header + struct.pack("!H", port) + payload
-        self._later(lambda: relay.sendto(data, to), "the answer to the client")
+        self._through(self._ends.get(relay), lambda: relay.sendto(data, to), "the answer to the client")
 
     def _route(self, host: str, dport: int, atyp: int, payload: bytes, out_port: int,
                answer) -> Optional[Tuple[Tuple[str, int], Optional[Tuple[str, int]]]]:
@@ -831,27 +1004,66 @@ class Gateway:
             # A real server answers from the address it was asked at; the fake STUN server is mapped, so its reply is
             # reported as from the asked address (only when that was a literal: a name has no address to report).
             return self.stun.address, ((host, dport) if atyp == 1 else None)
-        if not self._admits(host, dport, atyp, "udp"):
+        target = (host, dport)
+        if atyp == 3 and is_name(host):
+            address = self._resolve(host)      # a name is resolved with the one table of the lab, and judged as its address
+            if address is None:
+                self.guard.refuse(host, dport, atyp, "udp", reason=UNKNOWN_NAME_REASON)
+                return None                    # no answer of the resolver: dropped, and recorded
+            target = (address, dport)
+        if not self._admits(host, dport, atyp, "udp", target if target != (host, dport) else None):
             return None                        # not the lab's: dropped, and recorded
-        if self.forward_only_to is not None and host not in self.forward_only_to:
+        if self.forward_only_to is not None and host not in self.forward_only_to and target[0] not in self.forward_only_to:
             return None
-        return (host, dport), None
+        return target, None
 
     def _associate(self, c: socket.socket) -> None:
+        """One UDP ASSOCIATE: the relay socket the client sends to, the exit socket the datagrams leave from, and the two threads that carry them. The
+        association lives as long as the control connection ``c`` (RFC 1928 section 7). When it ends the association is marked finished under its lock and only
+        then are the two sockets closed: a send that was already on its way (an answer the exit socket had just received, a datagram that waited the half
+        round trip) meets the mark, is dropped and is recorded in ``dropped_after_end``, not in ``send_errors``."""
         self.associates += 1
-        if self.udp == "refuse":
+        mode, after = self._policy_of_this_associate()
+        try:
+            self._associate_in(c, mode, after)
+        finally:
+            if after is not None:
+                after.released.set()
+
+    def _associate_in(self, c: socket.socket, mode: str, after: Optional[AssociateAfterSwitch]) -> None:
+        if mode == "refuse":
             self._request("associate", "refused")
+            if after is not None:
+                after.arrived.set()
             self._send(c, self._reply(7))
             return
+        if mode == "hold":
+            self._request("associate", "held")
+            if after is not None:
+                after.arrived.set()
+            try:  # no answer: the connection is kept until the client closes it
+                c.settimeout(None)
+                while c.recv(1024):
+                    pass
+            except OSError:
+                pass
+            return
+        dropping = mode == "drop"
         record: List[Optional[float]] = [time.monotonic() - self.t0, None]
         self.associations.append(record)
         index = next(i for i, r in enumerate(self.associations) if r is record)
         self._request("associate", "association #%d" % index)
+        if after is not None:
+            after.arrived.set()
         relay = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         relay.bind((self.relay_host, 0))
         out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         out.bind((self.exit_host, 0))
         self.exit_ports.append(out.getsockname()[1])
+        # The state of the association: a send through ``relay`` or ``out`` takes ``lock`` and looks at ``finished``; the end of the control connection sets
+        # ``finished`` under the same lock BEFORE it closes the two sockets, so that no send meets a closed one.
+        end = _Association(index)
+        self._ends[relay] = end
         if hasattr(socket, "SIO_UDP_CONNRESET"):
             # Windows: an ICMP "port unreachable" to a send makes the NEXT recvfrom raise WinError 10054 and, uncaught, ends the
             # thread that reads: a relay that stops carrying answers because one datagram found nobody. Off, as a real relay has it.
@@ -897,6 +1109,10 @@ class Gateway:
                     self.datagrams.append((host, dport, payload))
                     self.datagram_log.append((host, dport, atyp, time.monotonic() - self.t0))
                     self.datagram_via.append((host, dport, index, time.monotonic() - self.t0))
+                    if dropping:  # accepted, read, never carried and never answered
+                        after.datagrams_discarded += 1
+                        after.discarded.set()
+                        continue
                     self._dgram.index = index
                     self._dgram.client = peer
                     routed = self._route(host, dport, atyp, payload, out_port, answer)
@@ -905,7 +1121,7 @@ class Gateway:
                     target, reported = routed
                     if reported is not None:
                         asked_at[target] = reported
-                    self._later(lambda p=payload, t=target: out.sendto(p, t), "the datagram to %s:%d" % target)
+                    self._through(end, lambda p=payload, t=target: out.sendto(p, t), "the datagram to %s:%d" % target)
                 except OSError:
                     return
 
@@ -917,7 +1133,7 @@ class Gateway:
                     continue
                 except OSError:
                     return
-                if client[0] is None:
+                if client[0] is None or dropping:
                     continue
                 host, port = asked_at.get(src, src)
                 self._deliver(relay, client[0], host, port, d)
@@ -931,8 +1147,10 @@ class Gateway:
         except OSError:
             pass
         finally:
-            relay.close()
-            out.close()
+            with end.lock:
+                end.finished = True
+                relay.close()
+                out.close()
 
 
 #: Documentation addresses (RFC 5737): never a real host, so nothing in a test
@@ -989,21 +1207,30 @@ class Socks5TcpOnly:
     candidates before Fix C.
 
     Hermetic like :class:`Gateway`: a CONNECT to a destination that is not the lab's (:func:`is_lab_destination`) is refused with reply 2 and
-    recorded in :attr:`guard` (written under ``$RUNNER_TEMP/invpw-evidence/socks5-tcp-only/`` when the server is closed).
+    recorded in :attr:`guard` (written under ``$RUNNER_TEMP/invpw-evidence/socks5-tcp-only/`` when the server is closed, with every connection it
+    accepted: :attr:`accepted`, as ``accepted`` and ``wall0`` of that record, on the clock of the refusals).
     """
 
-    def __init__(self, exit_ip: Optional[str] = None):
+    def __init__(self, exit_ip: Optional[str] = None, resolver: Optional[Callable[[str], Optional[str]]] = None):
+        #: How it resolves a NAME it is asked to reach (see :attr:`Gateway.resolver`): the zone of the FakeDoh, the one table of names of the lab. None: it knows no name.
+        self.resolver = resolver
+        #: When the server started (monotonic): the origin of the times of :attr:`accepted` and of the refusals of :attr:`guard`.
+        self.t0 = time.monotonic()
+        #: The same instant on the wall clock (seconds since the epoch).
+        self.wall0 = time.time()
+        #: Every TCP connection accepted, in order, as (seconds from ``t0``, ``host:port`` of the peer).
+        self.accepted: List[Tuple[float, str]] = []
         self._srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._srv.bind(("127.0.0.1", 0))
-        self._srv.listen(16)
+        self._srv.listen(LISTEN_QUEUE)
         self.port = self._srv.getsockname()[1]
         #: It relays a CONNECT (to the lab), so it declares its exit (what a launch behind it is told: the lab's, unless a test gives another).
         self.exit_ip = exit_ip or _lab_exit()
         declare_exit(self.server, self.exit_ip)
         self.udp_associate_attempts = 0
         #: What refuses (and records) every CONNECT that is not the lab's.
-        self.guard = LabGuard("socks5-tcp-only")
+        self.guard = LabGuard("socks5-tcp-only", self.t0)
         self._stop = False
         self._t = threading.Thread(target=self._serve, daemon=True)
         self._t.start()
@@ -1015,9 +1242,10 @@ class Socks5TcpOnly:
     def _serve(self):
         while not self._stop:
             try:
-                conn, _ = self._srv.accept()
+                conn, peer = self._srv.accept()
             except OSError:
                 break
+            self.accepted.append((time.monotonic() - self.t0, "%s:%d" % tuple(peer[:2])))
             threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
 
     def _recv_exact(self, sock, n):
@@ -1059,16 +1287,31 @@ class Socks5TcpOnly:
                 conn.sendall(b"\x05\x07\x00\x01\x00\x00\x00\x00\x00\x00")  # cmd not supported
                 conn.close()
                 return
-            if asks_the_world(self.server, addr, port):
-                conn.sendall(b"\x05\x02\x00\x01\x00\x00\x00\x00\x00\x00")  # not allowed: the exit is declared, not asked of the internet
+            try:
+                echo = route(echo_source_of(self.server), addr, port) if echo_source_of(self.server) is not None else None
+            except NoRoute:
+                conn.sendall(b"\x05\x04\x00\x01\x00\x00\x00\x00\x00\x00")  # host unreachable: an echo of IPv6 and its exit has no IPv6
                 conn.close()
                 return
-            if not self.guard.admits(addr, port, atyp, "tcp"):
+            if echo is None and asks_the_world(self.server, addr, port):
+                conn.sendall(b"\x05\x02\x00\x01\x00\x00\x00\x00\x00\x00")  # not allowed: no exit declared, the question is not asked of the internet
+                conn.close()
+                return
+            target = (addr, port) if echo is None else echo           # the question of the exit goes to the echo of the lab, and is judged as the echo
+            if echo is None and is_name(addr):
+                address = self.resolver(addr) if self.resolver is not None else None
+                if address is None:
+                    self.guard.refuse(addr, port, atyp, "tcp", reason=UNKNOWN_NAME_REASON)
+                    conn.sendall(b"\x05\x04\x00\x01\x00\x00\x00\x00\x00\x00")  # host unreachable: the resolver of the lab has no answer
+                    conn.close()
+                    return
+                target = (address, port)
+            if not self.guard.admits(addr, port, atyp, "tcp", target if target != (addr, port) else None):
                 conn.sendall(b"\x05\x02\x00\x01\x00\x00\x00\x00\x00\x00")  # not allowed: nothing outside the lab is carried
                 conn.close()
                 return
             try:
-                upstream = socket.create_connection((addr, port), timeout=30)
+                upstream = connect(echo_source_of(self.server), target) if echo is not None else socket.create_connection(target, timeout=30)
             except OSError:
                 conn.sendall(b"\x05\x04\x00\x01\x00\x00\x00\x00\x00\x00")  # host unreachable
                 conn.close()
@@ -1099,11 +1342,15 @@ class Socks5TcpOnly:
                 except Exception:
                     pass
 
+    #: As ``Gateway.exit_when_closed``.
+    exit_when_closed: Optional[str] = None
+
     def close(self):
         self._stop = True
+        self.exit_when_closed = declared_exit_of(self.server) or self.exit_when_closed       # a second close finds nothing declared any more
         forget_exit(self.server)
         try:
             self._srv.close()
         except Exception:
             pass
-        self.guard.write_evidence()
+        self.guard.write_evidence({"accepted": [{"t": round(t, 3), "peer": peer} for t, peer in list(self.accepted)], "wall0": self.wall0})

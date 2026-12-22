@@ -13,13 +13,14 @@ What is held:
 """
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import os
 import re
 import shutil
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -139,11 +140,58 @@ def test_the_retail_browser_is_given_the_road_by_its_prefs():
     for kind, version in (("socks5", 5), ("socks4", 4)):
         socks = cells.retail_road_prefs({"kind": kind, "host": "px.test", "port": 9})
         assert socks["network.proxy.socks"] == "px.test" and socks["network.proxy.socks_port"] == 9 and socks["network.proxy.socks_version"] == version
-        assert socks["network.proxy.socks_remote_dns"] is True
+        assert "network.proxy.socks_remote_dns" not in socks and "network.proxy.socks5_remote_dns" not in socks, "where the names are resolved stays at the defaults of Firefox 159 (StaticPrefList.yaml:16020-16030): retail resolves by the proxy behind SOCKS5 and by itself behind SOCKS4"
     tls = cells.retail_road_prefs({"kind": "https", "host": "px.test", "port": 10})
     assert tls["network.proxy.type"] == 2 and "HTTPS%20px.test%3A10" in tls["network.proxy.autoconfig_url"], tls
     with pytest.raises(cells.RoadUnsupported, match="credentials"):
         cells.retail_road_prefs({"kind": "http", "host": "px.test", "port": 8, "user": "u", "password": "p"})
+
+
+def test_only_an_https_proxy_starts_the_retail_browser_without_the_high_priority_doh_events():
+    pref = "network.trr.high_priority_events"
+    assert cells.retail_road_prefs({"kind": "https", "host": "px.test", "port": 10})[pref] is False, "retail 159 hangs behind an https proxy with this pref on (Mozilla bug 2096698)"
+    for road in ({"kind": "direct"}, *({"kind": kind, "host": "px.test", "port": 9} for kind in ("http", "socks5", "socks4"))):
+        assert pref not in cells.retail_road_prefs(road), "%s: the pref is for the https proxy alone" % road["kind"]
+
+
+def _why_the_retail_pref_cannot_stay(github: Path):
+    """Each line of the yml files under ``github`` (workflows and actions) that downloads a retail Firefox (``firefox_build.py fetch``) and either has the fix of Mozilla bug 2096698 or has no written version; None when none downloads one."""
+    found, problems = 0, []
+    for path in sorted(list(github.rglob("*.yml")) + list(github.rglob("*.yaml"))):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if "firefox_build.py fetch" not in line:
+                continue
+            found += 1
+            where = "%s:%d: %s" % (path.relative_to(github).as_posix(), number, line.strip())
+            version = re.search(r"--version[ =]+[\"']?(\d+)(?:\.\d+)*[\"']?(?:\s|$)", line)
+            if version is None:
+                problems.append("no written version, so the end of the pref cannot be seen: " + where)
+            elif int(version.group(1)) >= cells.RETAIL_HTTPS_PROXY_PREF_FIXED_IN:
+                problems.append("the retail Firefox has the fix of Mozilla bug 2096698, remove RETAIL_HTTPS_PROXY_PREF from tests/_dualstack_cells.py and these tests: " + where)
+    return problems if found else None
+
+
+_GITHUB = Path(__file__).resolve().parent.parent / ".github"
+
+
+def test_the_retail_pref_of_the_https_proxy_ends_with_the_firefox_that_has_the_fix():
+    """The retail Firefox is the one the workflows and the actions download: when one of them is at least the version with Mozilla's fix, the pref and its constants are to be removed."""
+    assert _why_the_retail_pref_cannot_stay(_GITHUB) == []
+
+
+@pytest.mark.parametrize("name, old, new", [
+    ("actions/retail-firefox/action.yml", "--version 159.0", "--version 163.0"),
+    ("workflows/e2e.yml", "--version 159.0", "--version 163.0"),
+    ("actions/retail-firefox/action.yml", "--version 159.0", '--version "$RETAIL_VERSION"'),
+], ids=["action-163", "workflow-163", "action-variable"])
+def test_the_end_of_the_retail_pref_is_seen_in_each_place_that_downloads_the_retail_firefox(tmp_path, name, old, new):
+    copy = tmp_path / ".github"
+    shutil.copytree(_GITHUB, copy)
+    text = (copy / name).read_text(encoding="utf-8")
+    assert old in text, "%s no longer downloads the retail Firefox this way" % name
+    (copy / name).write_text(text.replace(old, new, 1), encoding="utf-8")
+    problems = _why_the_retail_pref_cannot_stay(copy)
+    assert len(problems) == 1 and problems[0].split(": ", 2)[1].startswith(name + ":"), problems
 
 
 def test_the_output_never_says_the_credentials_of_a_road():
@@ -215,6 +263,21 @@ def test_what_a_document_says():
     for bad in ({"text": ""}, {"text": "not json"}, {"text": '{"family": 5}'}, {"text": "[]"}, None):
         with pytest.raises(ValueError):
             cells.read_page(bad)
+
+
+def test_a_visit_carries_the_timing_the_page_read_and_nothing_when_it_read_none():
+    """The page reads the Navigation Timing of its document and the Resource Timing of what it loaded (``fetchStart``, ``domainLookupStart``, ``domainLookupEnd``): the same two reads for ours and for retail, kept in the
+    row of the visit for ``_dualstack_proxydns.timing_reading``. A page that gave none leaves the row as it was."""
+    for field in ("fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart", "requestStart", "getEntriesByType('navigation')", "getEntriesByType('resource')"):
+        assert field in cells.READ_JS, field
+    timing = {"navigation": {"fetchStart": 10.0, "domainLookupStart": 14.0, "domainLookupEnd": 15.5, "connectStart": 15.5, "requestStart": 20.0}, "resources": []}
+    state = {"uri": "u", "text": json.dumps({"family": 4, "protocol": "h2"}), "hop": "h2", "timing": timing}
+    read = cells.read_page(state)
+    assert read["timing"] == timing and {k: read[k] for k in ("family", "protocol", "next_hop")} == {"family": 4, "protocol": "h2", "next_hop": "h2"}
+    assert cells.visit_row("default", "dual", 1, "ok", read)["timing"] == timing
+    for absent in ({k: v for k, v in state.items() if k != "timing"}, {**state, "timing": None}, {**state, "timing": "not an object"}):
+        assert "timing" not in cells.read_page(absent), absent
+    assert "timing" not in cells.visit_row("default", "dual", 1, "error:connectionFailure"), "a visit that failed read no timing"
 
 
 @pytest.mark.parametrize("seen, budget, more", [
@@ -409,6 +472,39 @@ def test_the_webrtc_script_ends_at_an_event_and_uses_no_timer():
     assert "resolvedOptions().timeZone" in cells.SESSION_JS and "navigator.languages" in cells.SESSION_JS
 
 
+def handler_of(script: str, event: str) -> str:
+    """The body of the listener the script of the page registers for ``event`` on its connection."""
+    found = re.search(r"addEventListener\('%s', function \(\) \{(.*?)\n    \}\);" % event, script, re.DOTALL)
+    assert found, "the script registers no listener for %s" % event
+    return found.group(1)
+
+
+def test_the_webrtc_script_keeps_the_two_connection_states_and_ends_at_the_failed_one_as_at_the_complete_gathering():
+    script = cells.webrtc_start_js([], False)
+    assert "state.ice_connection = pc.iceConnectionState" in script and "state.connection = pc.connectionState" in script
+    initial = script[script.index("window.__cellPc = pc;"):script.index("pc.createDataChannel")]
+    assert "state.ice_connection = pc.iceConnectionState;" in initial and "state.connection = pc.connectionState;" in initial, "the states are read from the connection as it is made, not written as a literal"
+    for event, key, value in (("iceconnectionstatechange", "ice_connection", "iceConnectionState"), ("connectionstatechange", "connection", "connectionState")):
+        body = handler_of(script, event)
+        assert "state.%s = pc.%s;" % (key, value) in body, event
+        assert re.search(r"if \(pc\.%s === 'failed'\) \{ state\.done = true; \}" % value, body), "the measurement is over when %s is failed" % value
+        assert "complete" not in body and not re.search(r"set(?:Timeout|Interval)\(", body), event
+    gathering = handler_of(script, "icegatheringstatechange")
+    assert "state.gathering = pc.iceGatheringState;" in gathering and "=== 'complete'" in gathering and "failed" not in gathering, "the gathering ends as before"
+    assert script.count("state.done = true") == 4, "complete, the two failed, and the error of the page: nothing else ends the measurement"
+    assert script.count("'failed'") == 2, "nothing but the two terminal states of the connection is read as failed"
+
+
+def test_the_webrtc_of_the_output_carries_the_connection_states_the_page_kept_and_unmeasured_where_it_kept_none():
+    state = {"done": True, "gathering": "new", "ice_connection": "failed", "connection": "failed", "gum": None, "error": None, "candidates": []}
+    result = cells.webrtc_result(state, False, [])
+    assert (result["gathering"], result["ice_connection"], result["connection"], result["candidates"]) == ("new", "failed", "failed", [])
+    kept_none = cells.webrtc_result({"done": True, "gathering": "complete", "gum": None, "error": None, "candidates": []}, False, [])
+    assert kept_none["ice_connection"] == cells.UNMEASURED and kept_none["connection"] == cells.UNMEASURED, "a page that kept no state does not read as new"
+    unmeasured = cells.webrtc_unmeasured(False)
+    assert unmeasured["ice_connection"] == cells.UNMEASURED and unmeasured["connection"] == cells.UNMEASURED
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- a whole measurement on a fake tab
 
 class FakeTab(cells.Tab):
@@ -512,7 +608,26 @@ def test_a_session_and_a_webrtc_are_read_when_asked():
     assert [c["address_class"] for c in record["webrtc"]["candidates"]] == ["cli46.lan4", "cli46.lan6", "rt46.wan4"]
     assert tab.visited[-1] == "https://dual.test:%d/family?v=0" % SITE_PORT, "WebRTC runs on a document of a destination the cell reached"
     assert record["errors"] == []
-    assert set(record["webrtc"]) == {"permission", "gathering", "candidates", "relations", "get_user_media"}
+    assert set(record["webrtc"]) == {"permission", "gathering", "ice_connection", "connection", "candidates", "relations", "get_user_media"}
+
+
+class FailedGatheringTab(FakeTab):
+    """The page of a connection whose gathering never leaves ``new`` and whose ICE connection fails at once (retail 159 on Windows behind a SOCKS proxy that resolves the names)."""
+
+    def page_eval(self, code: str) -> Any:
+        if code == cells.WEBRTC_READ_JS:
+            self.reads += 1
+            return {"done": True, "gathering": "new", "ice_connection": "failed", "connection": "failed", "candidates": [], "gum": None, "error": None}
+        return super().page_eval(code)
+
+
+def test_a_webrtc_whose_connection_failed_carries_the_two_states_and_no_error(monkeypatch):
+    tab = FailedGatheringTab(lambda url: {"family": 4, "protocol": "h2"}, {"candidates": [], "gum": None, "error": None})
+    monkeypatch.setattr(cells, "WEBRTC_DEADLINE_S", 0.0)       # the deadline is over at the first look: the page already said it was finished
+    record = measure(tab, destinations=["v4only"], webrtc={"permission": False, "stun": [], "stun_port": None})
+    assert tab.reads == 1
+    assert record["webrtc"]["gathering"] == "new" and record["webrtc"]["ice_connection"] == "failed" and record["webrtc"]["connection"] == "failed" and record["webrtc"]["candidates"] == []
+    assert record["errors"] == [], "a connection that failed is a reading, not an error"
 
 
 def test_a_webrtc_that_never_completes_says_so_and_keeps_what_it_has(monkeypatch):
@@ -546,13 +661,293 @@ def test_the_contexts_of_a_case_are_visited_with_their_own_tab():
     assert len(default.visited) == 1 and len(second.visited) == 2
 
 
+def test_the_seconds_a_context_took_to_open_are_recorded_for_each_context_and_nothing_judges_them(monkeypatch):
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(cells, "WALL", lambda: clock["now"])
+    default = FakeTab(lambda url: {"family": 6, "protocol": "h2"})
+    seconds = {"first.test": 7.25, "second.test": 0.5}
+    tabs = {host: FakeTab(lambda url: {"family": 4, "protocol": "h2"}) for host in seconds}
+
+    def new_tab(road):      # the clock moves while the page of the context is made: what ``measure_tabs`` reads before and after
+        clock["now"] += seconds[road["host"]]
+        return tabs[road["host"]]
+
+    road = lambda host: {"kind": "socks5", "host": host, "port": 7}      # noqa: E731
+    case = parsed(destinations=["dual"], contexts=[{"name": "first", "road": road("first.test"), "destinations": ["dual"]}, {"name": "second", "road": road("second.test"), "destinations": ["dual"]}])
+    record = cells.new_record("ours", "unit")
+    cells.measure_tabs(cells.Opened(default, new_tab), case, record)
+    assert record["contexts_opened"] == {"first": 7.25, "second": 0.5}
+    plain = cells.new_record("ours", "unit")
+    cells.measure_tabs(cells.Opened(default, new_tab), parsed(destinations=["dual"]), plain)
+    assert "contexts_opened" not in plain, "a case with no context records none"
+
+
+def test_the_moment_the_visits_of_each_destination_ended_is_recorded_in_the_order_they_ended_for_the_default_context_and_for_each_context(monkeypatch):
+    clock = {"now": 100.0}
+    monkeypatch.setattr(cells, "WALL", lambda: clock["now"])
+
+    class Moving(FakeTab):
+        def goto(self, url: str) -> Optional[str]:      # every navigation takes a second of the clock
+            clock["now"] += 1.0
+            return super().goto(url)
+
+    behaviour = lambda url: {"family": 4, "protocol": "h2"}      # noqa: E731
+    default, second = Moving(behaviour), Moving(behaviour)
+    road = {"kind": "http", "host": "px.test", "port": 7}
+    case = parsed(destinations=["dual", "v4only"], contexts=[{"name": "second-context", "road": road, "destinations": ["dual", "v4only"]}])
+    record = cells.new_record("retail", "unit")
+    cells.measure_tabs(cells.Opened(default, lambda _road: second), case, record)
+    assert [(row["context"], row["dest"], row["wall"]) for row in record["visits_ended"]] == [("default", "dual", 101.0), ("default", "v4only", 102.0), ("second-context", "dual", 103.0), ("second-context", "v4only", 104.0)]
+    assert "visits_ended" not in cells.new_record("ours", "unit"), "a record that made no visit has none"
+
+
+def test_the_retail_browser_of_every_road_ends_as_a_users_does_once_before_the_session_kills_what_is_left_and_a_road_given_by_name_is_told_from_the_others(monkeypatch):
+    seen: List[str] = []
+
+    class Fake(cells.CellRetailSession):
+        def __enter__(self) -> "Fake":
+            seen.append("open")
+            return self
+
+        def quit(self, seconds: float = 90.0) -> int:
+            seen.append("quit")
+            return 0
+
+        def __exit__(self, *exc: Any) -> None:
+            seen.append("exit")
+
+    monkeypatch.setattr(cells, "CellRetailSession", Fake)
+    monkeypatch.setattr(cells.retail, "retail_executable", lambda: "firefox")
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: seen.append("measured"))
+    for host, expected in ((services.GATEWAY_HOST, ["open", "measured", "quit", "exit"]), ("px.test", ["open", "measured", "quit", "exit"]), (None, ["open", "measured", "quit", "exit"])):
+        del seen[:]
+        road = {"kind": "direct"} if host is None else {"kind": "http", "host": host, "port": 7}
+        cells.run_side("retail", parsed("retail", road=road), cells.new_record("retail", "unit"))
+        assert seen == expected, "the road %r" % (host,)
+    assert cells.road_is_given_by_name({"kind": "socks5", "host": services.GATEWAY_HOST, "port": 1}) and not cells.road_is_given_by_name({"kind": "direct"})
+
+
+def test_the_retail_browser_of_a_road_given_by_name_that_does_not_end_is_recorded_as_killed_with_the_word_of_its_quit_and_the_tree_is_still_ended(monkeypatch):
+    seen: List[str] = []
+
+    class Fake(cells.CellRetailSession):
+        def __enter__(self) -> "Fake":
+            return self
+
+        def quit(self, seconds: float = 90.0) -> int:
+            raise RuntimeError("the retail browser did not end in %.0f s after Marionette:Quit" % seconds)
+
+        def __exit__(self, *exc: Any) -> None:
+            seen.append("exit")
+
+    monkeypatch.setattr(cells, "CellRetailSession", Fake)
+    monkeypatch.setattr(cells.retail, "retail_executable", lambda: "firefox")
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
+    record = cells.new_record("retail", "unit")
+    cells.run_side("retail", parsed("retail", road={"kind": "http", "host": services.GATEWAY_HOST, "port": 7}), record)
+    assert record["retail_close"]["how"] == cells.CLOSED_BY_KILL and "did not end in 90 s after Marionette:Quit" in record["retail_close"]["error"]["message"], "the run says so with the word of the quit (the cell then reads it: retail_close_problems)"
+    assert seen == ["exit"], "the session's own exit ends the tree whatever quit did"
+
+
+def test_the_seconds_the_launch_took_to_return_are_recorded_whether_it_succeeded_or_failed(tmp_path, monkeypatch):
+    clock = {"now": 50.0}
+    monkeypatch.setattr(cells, "WALL", lambda: clock["now"])
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
+    case = cells.parse_case({"name": "unit", "destinations": ["dual"], "site_port": 40001}, "ours")
+
+    def opener(fails):
+        def open_it(stack, case):
+            clock["now"] += 3.4567
+            if fails:
+                raise RuntimeError("no binary")
+            return cells.Opened(object())
+        return open_it
+
+    for fails in (False, True):
+        cells.phases.start(tmp_path / ("%s.out.json" % fails))
+        monkeypatch.setitem(cells.OPENERS, "ours", opener(fails))
+        record = cells.new_record("ours", "unit")
+        cells.run_side("ours", case, record)
+        assert record["launch"]["ok"] is (not fails) and record["launch"]["returned_seconds"] == 3.457, record["launch"]
+
+
+def test_a_context_that_asks_a_webrtc_gathers_on_its_own_tab_and_its_own_destination_and_the_default_context_does_not():
+    home = lab.client("cli46")
+    default = FakeTab(lambda url: {"family": 6, "protocol": "h2"})
+    rtc = {"candidates": [line(home.v4.client, 4000)], "gum": None, "error": None}
+    second = FakeTab(lambda url: {"family": 4, "protocol": "h2"}, rtc, looks=2)
+    asked = {"permission": False, "stun": ["name"], "stun_port": STUN_PORT}
+    case = parsed(destinations=["dual"], contexts=[{"name": "proxied", "road": {"kind": "socks5", "host": "px.test", "port": 7}, "destinations": ["v4only"], "webrtc": asked}])
+    assert case["contexts"][0]["webrtc"] == asked and case["webrtc"] is None
+    record = cells.new_record("ours", "unit")
+    cells.measure_tabs(opened(default, {"px.test": second}), case, record)
+    assert record["webrtc"] is None and set(record["context_webrtc"]) == {"proxied"}
+    assert record["context_webrtc"]["proxied"]["gathering"] == "complete" and [c["address_class"] for c in record["context_webrtc"]["proxied"]["candidates"]] == ["cli46.lan4"]
+    assert second.visited[-1] == "https://v4only.test:%d/family?v=0" % SITE_PORT, "WebRTC runs on a document of a destination the context reached"
+    assert len(default.visited) == 1 and record["errors"] == []
+
+
+def test_a_context_that_asks_a_webrtc_and_reached_nothing_is_unmeasured_and_the_cases_that_ask_wrongly_are_refused():
+    default = FakeTab(lambda url: {"family": 6, "protocol": "h2"})
+    second = FakeTab(lambda url: {"error": "connectionFailure"})
+    asked = {"permission": False, "stun": [], "stun_port": None}
+    road = {"kind": "socks5", "host": "px.test", "port": 7}
+    case = parsed(destinations=[], contexts=[{"name": "proxied", "road": road, "destinations": ["dual"], "webrtc": asked}])
+    record = cells.new_record("ours", "unit")
+    cells.measure_tabs(opened(default, {"px.test": second}), case, record)
+    assert record["context_webrtc"]["proxied"] == cells.webrtc_unmeasured(False)
+    assert any("no destination of the proxied context" in e for e in record["errors"])
+    with pytest.raises(cells.CaseError, match="permission"):
+        parsed(contexts=[{"name": "c", "road": road, "destinations": ["dual"], "webrtc": {"permission": True, "stun": [], "stun_port": None}}])
+    with pytest.raises(cells.CaseError, match="no destination"):
+        parsed(contexts=[{"name": "c", "road": road, "destinations": [], "webrtc": asked}])
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the record and the launch
 
 def test_the_record_has_its_fixed_keys_and_is_json():
     record = cells.new_record("retail", "unit")
-    assert set(record) == {"side", "case", "prefs_that_differ", "tls", "launch", "visits", "webrtc", "session", "errors", "road", "declaration"}
+    assert set(record) == {"side", "case", "prefs_that_differ", "tls", "launch", "visits", "webrtc", "session", "errors", "road", "declaration", "exit_udp"}
+    assert record["exit_udp"] is None
     assert record["tls"] == "acceptInsecureCerts" and cells.new_record("ours", "u")["tls"] == "ignore_https_errors" and cells.new_record("ours-remote", "u")["tls"] == "ignore_https_errors"
     assert record["launch"] == {"ok": False, "error": None} and record["webrtc"] is None and record["session"] is None
+    json.dumps(record)
+
+
+def test_the_exit_udp_of_a_silent_probe_is_unmeasured_and_the_road_the_engine_is_told_carries_no_udp():
+    import _lab_egress
+    from invisible_core._udp_exit import stun_servers
+
+    exit = _lab_egress.an_exit(verdict="unmeasured")
+    found = cells.exit_udp_record(exit, [], {"server": "socks5://px.test:1080"})
+    assert found["verdict"] == "unmeasured" and found["probe"] == {"outcome": "silent", "v4": None, "v6": None}
+    assert found["exit"] == {"v4": cells.address_class(exit.v4), "v6": None} and found["road"] == {"v4": True, "v6": None, "udp": "none"}, "the road carries the IPv6 address of the exit or None (core ba6fb9d, _exit.py to_road): an exit with no IPv6 is None, read as no class"
+    assert found["servers_asked"] == ["%s/%d/%d" % (cells.address_class(host), 6 if ":" in host else 4, port) for host, port in stun_servers(None)] and found["servers_asked"], "the list of the core, each as who/family/port"
+    assert "servers" not in found, "the key says what it holds: the servers the launch asked, not the ones the session used"
+    json.dumps(found)
+    assert exit.v4 not in json.dumps(found), "no address is written"
+
+
+def test_the_exit_udp_of_a_coherent_mapped_probe_is_coherent_and_the_road_carries_the_udp_whole_behind_a_socks5_proxy_only():
+    import _lab_egress
+
+    v4, v6 = services.STUN4, services.STUN6      # two addresses of the lab: only that they differ and are of their family matters
+    elsewhere = str(ipaddress.ip_address(int(ipaddress.ip_address(v6)) + 1))      # the next address of the lab's network: not the lab's STUN
+    exit = _lab_egress.an_exit(verdict="coherent", v4=v4, v6=v6)
+    asked = ["%s:3478" % v4, "[%s]:19302" % v6, "[%s]:443" % elsewhere]
+    found = cells.exit_udp_record(exit, asked, {"server": "socks5://px.test:1080", "username": "u", "password": "p"})
+    assert found["verdict"] == "coherent" and found["probe"] == {"outcome": "mapped", "v4": cells.address_class(v4), "v6": cells.address_class(v6)}
+    assert found["exit"] == {"v4": cells.address_class(v4), "v6": cells.address_class(v6)} and found["road"] == {"v4": True, "v6": cells.address_class(v6), "udp": "whole"}, "the road carries the IPv6 address of the exit (core ba6fb9d, _exit.py to_road), written as its class"
+    assert found["servers_asked"] == ["lab-stun/4/3478", "lab-stun/6/19302", "%s/6/443" % cells.address_class(elsewhere)], "the list the core measured with, the ports included, the lab's STUN by its name"
+    assert not any(address in json.dumps(found) for address in (v4, v6, elsewhere)), "no address is written"
+    assert cells.exit_udp_record(exit, asked[:1], {"server": "http://px.test:8080"})["road"]["udp"] == "none", "a road without a UDP relay carries none whatever the verdict"
+    assert cells.exit_udp_record(exit, None, None)["road"]["udp"] == "whole", "the direct line is whole"
+
+
+def test_the_road_of_the_exit_udp_record_carries_the_class_of_the_ipv6_the_core_puts_on_the_road_and_never_the_address():
+    import _lab_egress
+    from invisible_core._proxy import parse_proxy, road_of
+
+    v6 = str(ipaddress.ip_address(int(ipaddress.ip_address(services.STUN6)) + 1))      # the next address of the lab's network: an IPv6 exit that is not the lab's STUN (no address is written in this file)
+    exit = _lab_egress.an_exit(verdict="coherent", v6=v6)
+    proxy = {"server": "socks5://px.test:1080"}
+    assert exit.to_road(road_of(parse_proxy(proxy)))["exit"]["v6"] == v6, "the core installed puts the IPv6 address of the exit on its road, not only the family (core ba6fb9d, _exit.py to_road): the cell has to turn it into a class"
+    found = cells.exit_udp_record(exit, None, proxy)
+    text = json.dumps(found)
+    assert found["road"] == {"v4": True, "v6": cells.address_class(v6), "udp": "whole"} and found["exit"]["v6"] == found["road"]["v6"]
+    addresses = []
+    for token in re.findall(r"[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*", text):
+        with contextlib.suppress(ValueError):
+            addresses.append(ipaddress.ip_address(token))
+    assert v6 not in text and not addresses, "no address, of either family, is written in the record"
+    assert cells.exit_udp_record(_lab_egress.an_exit(verdict="coherent"), None, proxy)["road"]["v6"] is None, "an exit with no IPv6 has no class either"
+
+
+def test_the_exit_udp_of_a_road_without_a_relay_has_no_probe_and_no_verdict_and_a_launch_that_measured_no_exit_has_none():
+    import _lab_egress
+
+    found = cells.exit_udp_record(_lab_egress.an_exit(verdict=None), None, None)
+    assert found["verdict"] is None and found["probe"] is None
+    assert cells.exit_udp_record(None, ["%s:3478" % services.STUN4], {"server": "socks5://px.test:1080"}) is None
+
+
+def test_the_servers_of_the_exit_udp_are_the_defaults_of_the_core_installed_when_the_launch_names_none():
+    import _lab_egress
+    from invisible_core import _udp_exit
+
+    exit = _lab_egress.an_exit(verdict="unmeasured")
+    expected = ["%s/%d/%d" % (cells.address_class(host), 6 if ":" in host else 4, port) for host, port in (_udp_exit._server(entry) for entry in _udp_exit.DEFAULT_STUN_SERVERS)]
+    assert expected, "the core has a default list"
+    for named in (None, []):
+        assert cells.exit_udp_record(exit, named, {"server": "socks5://px.test:1080"})["servers_asked"] == expected
+
+
+def test_the_exit_udp_of_the_session_of_ours_is_in_its_record_and_the_other_sides_have_none(monkeypatch, tmp_path):
+    import _lab_egress
+    import invisible_playwright
+
+    class Session:
+        _exit = _lab_egress.an_exit(verdict="unmeasured")
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> Any:
+            class Browser:
+                def new_page(self, **options: Any) -> Any:
+                    return object()
+            return Browser()
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    monkeypatch.setattr(invisible_playwright, "InvisiblePlaywright", Session)
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
+    monkeypatch.setattr(cells, "trusting_profile", lambda stack, case: None)
+    asked = ["%s:3478" % services.STUN4]
+    case = parsed(road={"kind": "socks5", "host": "px.test", "port": 7}, udp_stun=asked)
+    record = cells.new_record("ours", "unit")
+    cells.run_side("ours", case, record)
+    assert record["launch"]["ok"] is True and record["exit_udp"]["verdict"] == "unmeasured" and record["exit_udp"]["servers_asked"] == ["lab-stun/4/3478"]
+    assert record["exit_udp"]["road"] == {"v4": True, "v6": None, "udp": "none"}, "no IPv6 on the exit: the road of the core (ba6fb9d, _exit.py to_road) carries None"
+    monkeypatch.setitem(cells.OPENERS, "ours-remote", lambda stack, case: cells.Opened(object()))
+    remote = cells.new_record("ours-remote", "unit")
+    cells.run_side("ours-remote", parsed("ours-remote"), remote)
+    assert remote["exit_udp"] is None, "the served browser measures in the process of the server: nothing to read here"
+    assert cells.new_record("retail", "unit")["exit_udp"] is None
+
+
+def test_a_reading_of_the_exit_udp_that_fails_is_a_record_of_the_failure_and_the_launch_stays_ok(monkeypatch):
+    import _lab_egress
+    import invisible_playwright
+
+    class Session:
+        _exit = _lab_egress.an_exit(verdict="unmeasured")
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> Any:
+            class Browser:
+                def new_page(self, **options: Any) -> Any:
+                    return object()
+            return Browser()
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    def refusing(*args: Any, **kwargs: Any) -> Any:
+        raise ValueError("udp_stun_servers: a bad entry at %s" % services.STUN4)
+
+    monkeypatch.setattr(invisible_playwright, "InvisiblePlaywright", Session)
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
+    monkeypatch.setattr(cells, "trusting_profile", lambda stack, case: None)
+    monkeypatch.setattr(cells, "exit_udp_record", refusing)
+    record = cells.new_record("ours", "unit")
+    cells.run_side("ours", parsed(road={"kind": "socks5", "host": "px.test", "port": 7}), record)
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]} and isinstance(record["launch"]["returned_seconds"], (int, float)) and record["launch"]["returned_seconds"] >= 0, record["launch"]
+    assert set(record["exit_udp"]) == {"error"} and record["exit_udp"]["error"]["class"] == "ValueError" and "udp_stun_servers" in record["exit_udp"]["error"]["message"]
+    assert services.STUN4 not in json.dumps(record["exit_udp"]), "the message of the failure is redacted as every error of the record"
     json.dumps(record)
 
 
@@ -573,7 +968,7 @@ def test_a_launch_of_ours_that_fails_is_a_record_and_not_an_exception(monkeypatc
     case = parsed(road={"kind": "socks5", "host": "px.test", "port": 7}, prefs={"a.b": True})
     record = cells.new_record("ours", "unit")
     cells.run_side("ours", case, record)
-    assert record["launch"] == {"ok": False, "error": {"class": "RuntimeError", "message": "the core refuses a proxy whose exit is <address>"}}
+    assert record["launch"] == {"ok": False, "error": {"class": "RuntimeError", "message": "the core refuses a proxy whose exit is <address>"}, "returned_seconds": record["launch"]["returned_seconds"]}
     assert record["visits"] == [] and record["webrtc"] is None
     assert record["prefs_that_differ"] == {"a.b": True, HTTP3_PREF: False} and record["road"] == {"kind": "socks5", "host": "px.test", "port": 7}
 
@@ -754,7 +1149,10 @@ def test_a_navigation_that_failed_with_no_error_page_is_an_outcome_with_the_name
     record = measure(FakeTab(behaviour), destinations=["v6only", "v4only"], h3_visits=3)
     rows = {r["dest"]: r for r in record["visits"] if r["n"] == 1}
     assert rows["v6only"]["outcome"] == "error:NS_ERROR_UNKNOWN_HOST" and rows["v6only"]["family"] is None
-    assert len([r for r in record["visits"] if r["dest"] == "v6only"]) == 1 and record["errors"] == []
+    assert len([r for r in record["visits"] if r["dest"] == "v6only"]) == 1
+    # NS_ERROR_UNKNOWN_HOST is in the list of the failures of the top level that bring the page of the error (nsDocShell.cpp:6178, ``FilterStatusForErrorPage``; shown when the status is filtered as an error, :6359-6366): a tab that
+    # never shows it within the guard is a blocked error that names the failure, and the row keeps the name
+    assert len(record["errors"]) == 1 and record["errors"][0].startswith("blocked:") and "NS_ERROR_UNKNOWN_HOST" in record["errors"][0] and "default/v6only/1" in record["errors"][0], record["errors"]
     # the error page, when there is one, is read first: it is what the retail browser says too
     assert cells.read_visit(FakeTab(lambda url: {"error": "dnsNotFound"}), "default", "dual", 1, "x", [])["outcome"] == "error:dnsNotFound"
 
@@ -820,6 +1218,12 @@ def test_the_retail_session_given_a_trust_model_has_its_files_in_the_profile_bef
 
         def call(self, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
             seen["calls"].append((command, params.get("script")))
+            if params.get("script") == cells.PROFILE_PROBE_JS:      # the control of the profile: the browser that has the prefs of its user.js and the defaults of a user's Firefox (a platform that keeps no setting per installation)
+                assert command == "WebDriver:ExecuteAsyncScript", "the probe is asynchronous: it reads the settings of the installation with a promise"
+                names = params["args"][0]
+                live = dict(cells.LAB_RETAIL_DEFAULTS, **seen["user_js"])
+                return {"value": json.dumps({"applied": False, "values": {n: live.get(n) for n in names}, "user": {n: n in seen["user_js"] for n in names},
+                                             "installation": {"supported": False, "values": {}, "in_file": {}}})}
             return {"value": "{}"}
 
     class Session(cells.CellRetailSession):
@@ -831,7 +1235,9 @@ def test_the_retail_session_given_a_trust_model_has_its_files_in_the_profile_bef
     monkeypatch.setattr(cells, "subprocess", type("Subprocess", (), {"Popen": staticmethod(popen), "DEVNULL": -3}))
     monkeypatch.setattr(webfont_probe, "marionette_active_port", lambda profile, timeout: 4242)
     monkeypatch.setattr(webfont_probe, "_Marionette", Marionette)
-    with Session("firefox", {"network.trr.mode": 3}, cells.RETAIL_CAPABILITIES, trust_model=model):
+    session = Session("firefox", {"network.trr.mode": 3}, cells.RETAIL_CAPABILITIES, trust_model=model)
+    seen["user_js"] = session.profile_prefs()
+    with session:
         pass
     assert seen["at_start"]["cert9.db"] == b"model cert9.db" and seen["at_start"]["key4.db"] == b"model key4.db", "the files of the model were not in the profile when the process started"
     assert sorted(seen["at_start"]) == sorted(["user.js"] + list(cells.TRUST_DATABASE_FILES)), "the profile has the prefs and the files of the model and nothing else"
@@ -851,21 +1257,24 @@ def test_the_retail_output_says_when_it_trusts_the_ca_of_the_lab(monkeypatch):
 
     class Fake(cells.CellRetailSession):
         def __enter__(self) -> "Fake":
-            made["trusted_ca"] = self.trusted_ca
+            made["trusted_ca"], made["trust_model"] = self.trusted_ca, self.trust_model
             return self
 
         def __exit__(self, *exc: Any) -> None:
             return None
 
     monkeypatch.setattr(cells, "CellRetailSession", Fake)
+    monkeypatch.setattr(cells, "prepare_trust_model", lambda executable, bundle, model: made.setdefault("prepared", (executable, bundle, model)) and model)
     monkeypatch.setattr(cells.retail, "retail_executable", lambda: "firefox")
     monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
     with_ca = cells.new_record("retail", "unit")
     cells.run_side("retail", parsed("retail", ca_bundle="lab-ca.pem"), with_ca)
-    assert with_ca["tls"] == "acceptInsecureCerts+trusted_ca" and made["trusted_ca"] == "lab-ca.pem"
+    assert with_ca["tls"] == "acceptInsecureCerts+trusted_ca" and made["trusted_ca"] is None, "the roots are not imported after the start"
+    assert made["prepared"][:2] == ("firefox", "lab-ca.pem") and made["trust_model"] == made["prepared"][2], "the files that trust the CA of the case are in the profile before the start"
+    made.clear()
     without = cells.new_record("retail", "unit")
     cells.run_side("retail", parsed("retail"), without)
-    assert without["tls"] == "acceptInsecureCerts" and made["trusted_ca"] is None
+    assert without["tls"] == "acceptInsecureCerts" and made["trusted_ca"] is None and made["trust_model"] is None and "prepared" not in made
     assert cells.new_record("ours", "unit")["tls"] == "ignore_https_errors"
 
 
@@ -875,6 +1284,10 @@ def trusting_fakes(monkeypatch, tmp_path, seen: Dict[str, Any], write_databases:
     """A fake retail session that writes the databases of its profile the way the import of a root does (each root is appended to ``cert9.db``), a fake wrapper that reads the profile it is given when it starts (the
     stack removes the directory afterwards), and the retail executable."""
     import invisible_playwright
+
+    # The fake is the retail browser that makes the model: this unit tests what the lab does with a model made that way (Windows, and a Linux that is not the one of the e2e);
+    # the model made by certutil on Linux, and that the choice follows the system, are tests of tests/test_the_browser_that_prepares_the_trust_model_ends_by_quit_and_not_by_kill.py.
+    monkeypatch.setattr(cells, "TRUST_MODEL_BY_CERTUTIL", False)
 
     class Page:
         def __init__(self, owner: str) -> None:
@@ -916,6 +1329,13 @@ def trusting_fakes(monkeypatch, tmp_path, seen: Dict[str, Any], write_databases:
                     database.write(params["args"][0].encode("ascii") + b";")
             return {"value": "{}"}
 
+        def quit(self, seconds: float = 90.0) -> int:
+            """As the real session's (``RetailSession.quit``, tests/_retail_reference.py): an open session is ended the way a user's ends and its exit code is returned; one that is not open is a ``RuntimeError``."""
+            if self._profile is None:
+                raise RuntimeError("the retail session is not open")
+            seen["retail_quit"] = True
+            return 0
+
         def __exit__(self, *exc: Any) -> None:
             seen["retail_closed"] = True
 
@@ -952,15 +1372,118 @@ def test_ours_starts_on_a_profile_whose_database_of_roots_the_retail_function_pr
     trusting_fakes(monkeypatch, tmp_path, seen)
     record = cells.new_record("ours", "unit")
     cells.run_side("ours", parsed(ca_bundle=str(bundle), seed=7), record)
-    assert record["launch"] == {"ok": True, "error": None}, record["launch"]
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]}, record["launch"]
     assert "retail_started_with" in seen, "ours was started with no retail browser to prepare a profile that trusts the CA of the case (it has no profile_dir: %s)" % seen["kwargs"].get("profile_dir")
     assert seen["retail_started_with"][:2] == ("firefox", str(bundle)), "the model is made by the retail executable, from the bundle of the case"
     assert seen["cert9"] == b"roots:QUJD;REVG;", "the database ours starts with holds each root the retail function imported, in order"
     assert seen["profile_files"] == ["cert9.db", "key4.db"], "the databases and nothing else (pkcs11.txt names the directory of the profile it was made in)"
     assert seen["retail_closed_at_launch"] is True, "the retail browser that made the model is closed before ours starts"
+    assert seen["retail_quit"] is True, "the retail browser that made the model was ended the way a user's ends (quit) before its files were copied"
     assert seen["args"] == (7,), "the seed of the case is the seed of ours: the profile has no record of another"
     assert not seen["profile"].exists(), "the directory of the session is removed when the session ends"
     assert record["tls"] == cells.TLS_OURS_CA == "ignore_https_errors+trusted_ca"
+
+
+def remote_fakes(monkeypatch, seen: Dict[str, Any]) -> None:
+    """``launch_server`` that makes the call the real one makes (``remote._launch_params`` read by the module's name, so what the lab patched is what runs) and reads the directory of ``userDataDir`` at that moment (the stack removes
+    it afterwards), and a client of Playwright that is a fake with nothing to connect to."""
+    import sys
+    import types
+
+    from invisible_playwright._juggler import remote
+
+    monkeypatch.setattr(remote, "_launch_params", lambda *args, **kwargs: {"firefoxUserPrefs": {}, "args": []})
+
+    class Server:
+        ws_endpoint = "ws://unit"
+
+        def close(self) -> None:
+            seen["server_closed"] = True
+
+    def launch_server(*args: Any, **kwargs: Any) -> Server:
+        params = remote._launch_params(object(), virtual_display=True, headless=True, timeout_ms=1000, notes=[])
+        seen["params"], seen["kwargs"] = params, kwargs
+        seen["retail_closed_at_launch"] = seen.get("retail_closed", False)
+        directory = params.get("userDataDir")
+        if directory is not None:
+            seen["profile_files"] = sorted(path.name for path in Path(directory).iterdir())
+            seen["cert9"] = Path(directory, "cert9.db").read_bytes()
+            seen["profile"] = Path(directory)
+        return Server()
+
+    class Context:
+        def new_page(self) -> object:
+            return object()
+
+        def close(self) -> None:
+            return None
+
+    class Browser:
+        def new_context(self, **options: Any) -> Context:
+            return Context()
+
+        def close(self) -> None:
+            return None
+
+    class Client:
+        firefox = types.SimpleNamespace(connect=lambda endpoint: Browser())
+
+        def __enter__(self) -> "Client":
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    monkeypatch.setattr(remote, "launch_server", launch_server)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", types.SimpleNamespace(sync_playwright=lambda: Client()))
+
+
+def test_ours_remote_starts_on_the_profile_that_ours_starts_on(monkeypatch, tmp_path):
+    """RED on the code that gives ``launch_server`` no profile: the served browser started with no roots of the lab, and the Remote Settings of the lab answered it with SEC_ERROR_UNKNOWN_ISSUER (mozlog main.18628:10271 of run
+    49853965544) where ours in process, on the profile of ``trusting_profile``, and retail did not. ``launch_server`` has no option for it: the lab puts ``userDataDir`` in the params of that one launch (``remote._launch_params``,
+    which ``op_launch`` of server.py reads), and the patch does not outlive the call."""
+    bundle = tmp_path / "ca.pem"
+    bundle.write_text(pem_of("QUJD", "REVG"), encoding="ascii")
+    case = dict(ca_bundle=str(bundle), seed=7)
+    in_process: Dict[str, Any] = {}
+    (tmp_path / "one").mkdir()
+    trusting_fakes(monkeypatch, tmp_path / "one", in_process)
+    cells.run_side("ours", parsed("ours", **case), cells.new_record("ours", "unit"))
+
+    served: Dict[str, Any] = {}
+    (tmp_path / "two").mkdir()
+    trusting_fakes(monkeypatch, tmp_path / "two", served)
+    remote_fakes(monkeypatch, served)
+    from invisible_playwright._juggler import remote
+    original = remote._launch_params
+    record = cells.new_record("ours-remote", "unit")
+    cells.run_side("ours-remote", parsed("ours-remote", **case), record)
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]}, record["launch"]
+    assert "profile_files" in served, "ours-remote was launched with no userDataDir: %s" % sorted(served.get("params", {}))
+    assert served["profile_files"] == in_process["profile_files"] == ["cert9.db", "key4.db"], "the same files, and nothing else"
+    assert served["cert9"] == in_process["cert9"] == b"roots:QUJD;REVG;", "the same roots, imported by the retail function, in the same order"
+    assert served["retail_closed_at_launch"] is True, "the retail browser that made the model is closed before the served browser starts"
+    assert served["params"]["firefoxUserPrefs"] == {} and served["params"]["args"] == [], "what the launch built is kept; only the directory is added"
+    assert not served["profile"].exists(), "the directory is the stack's: removed when the session ends"
+    assert served["server_closed"] is True
+    assert remote._launch_params is original, "the patch lasts for the one launch"
+    assert record["tls"] == cells.TLS_OURS_CA
+
+
+def test_ours_remote_with_no_ca_is_launched_with_no_profile(monkeypatch, tmp_path):
+    served: Dict[str, Any] = {}
+    (tmp_path / "two").mkdir()
+    trusting_fakes(monkeypatch, tmp_path / "two", served)
+    remote_fakes(monkeypatch, served)
+
+    class NoRetail(cells.CellRetailSession):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            raise AssertionError("a retail browser was started to prepare a profile for a case that has no CA")
+
+    monkeypatch.setattr(cells, "CellRetailSession", NoRetail)
+    record = cells.new_record("ours-remote", "unit")
+    cells.run_side("ours-remote", parsed("ours-remote"), record)
+    assert record["launch"]["ok"] is True and "userDataDir" not in served["params"] and record["tls"] == cells.TLS_OURS
 
 
 def test_the_pages_of_ours_stay_in_new_contexts_of_the_browser_that_owns_the_profile(monkeypatch, tmp_path):
@@ -1014,15 +1537,31 @@ def test_the_model_is_copied_into_a_new_directory_for_each_session(tmp_path):
     assert (two / "cert9.db").read_bytes() == b"cert9.db" and (model / "cert9.db").read_bytes() == b"cert9.db"
 
 
-def test_the_remote_side_is_left_as_it_is(monkeypatch):
-    """``launch_server`` serves no persistent profile (remote.py: ``launchPersistentContext`` and ``profile_dir`` are not served): its record keeps saying ``ignore_https_errors``, and no model is prepared for it."""
+def test_the_remote_side_records_that_it_trusts_the_ca_of_the_lab(monkeypatch):
+    """RED on the code that leaves ours-remote on a profile with no roots: the record said ``ignore_https_errors`` for it, as for a browser that does not trust the CA. The Remote Settings of the lab answers the browser's own
+    request with the certificate of its CA, and a served browser that does not trust it reads SEC_ERROR_UNKNOWN_ISSUER where retail does not (mozlog main.18628:10271 of run 49853965544, SEC_ERROR_UNKNOWN_ISSUER from the Remote
+    Settings of the lab). It still has no model (``launch_server`` serves no persistent profile: the profile is new, with only the roots)."""
     opened: List[Any] = []
-    monkeypatch.setitem(cells.OPENERS, "ours-remote", lambda stack, case: opened.append(case["ca_bundle"]) or cells.Opened(object()))
+    monkeypatch.setitem(cells.OPENERS, "ours-remote", lambda stack, case: opened.append((case["ca_bundle"], case["profile_model"])) or cells.Opened(object()))
     monkeypatch.setattr(cells, "measure_tabs", lambda opened_, case, record: None)
     monkeypatch.setattr(cells, "CellRetailSession", None)
     remote = cells.new_record("ours-remote", "unit")
     cells.run_side("ours-remote", parsed("ours-remote", ca_bundle="ca.pem"), remote)
-    assert opened == ["ca.pem"] and remote["tls"] == cells.TLS_OURS
+    assert opened == [("ca.pem", None)] and remote["tls"] == cells.TLS_OURS_CA == "ignore_https_errors+trusted_ca"
+    plain = cells.new_record("ours-remote", "unit")
+    cells.run_side("ours-remote", parsed("ours-remote"), plain)
+    assert plain["tls"] == cells.TLS_OURS, "a case with no CA to trust says what it always said"
+
+
+def test_every_side_has_its_test_that_it_trusts_the_ca_of_the_lab():
+    """A side of the lab that is added without a test of its trust is red: ours-remote was started on a profile with no roots for as long as nothing asked it (run 49853965544)."""
+    tests_of_the_trust = {"retail": "test_the_retail_output_says_when_it_trusts_the_ca_of_the_lab",
+                          "ours": "test_ours_starts_on_a_profile_whose_database_of_roots_the_retail_function_prepared",
+                          "ours-remote": "test_ours_remote_starts_on_the_profile_that_ours_starts_on"}
+    assert sorted(tests_of_the_trust) == sorted(cells.SIDES), "a side with no test of its trust, or a test of a side that is gone"
+    missing = [name for name in tests_of_the_trust.values() if not callable(globals().get(name))]
+    assert not missing, "the tests of the trust that are not in this file: %s" % missing
+    assert sorted(cells.TLS_WITH_CA) == sorted(cells.SIDES), "every side says in its record what it trusts"
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the matrix keeps the raw records and one trust file for the whole lab
@@ -1087,7 +1626,8 @@ def test_the_next_navigation_waits_for_the_page_of_the_error_of_the_last_one(mon
     monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 30.0)
     tab = SlowErrorPage(looks_until_the_page=3)
     record = measure(tab, destinations=["v6only", "v4only"])
-    assert [(r["dest"], r["outcome"]) for r in record["visits"]] == [("v6only", "error:NS_ERROR_UNKNOWN_HOST"), ("v4only", "ok")]
+    assert [(r["dest"], r["outcome"]) for r in record["visits"]] == [("v6only", "error:dnsNotFound"), ("v4only", "ok")], "the code of the page that came, as retail reads it"
+    assert [(r["error_page"], r["error_name"]) for r in record["visits"] if r["dest"] == "v6only"] == [("dnsNotFound", "NS_ERROR_UNKNOWN_HOST")]
     assert tab.interrupted == [], "the next navigation came while the page of the error was still on its way"
     assert record["errors"] == []
 
@@ -1272,28 +1812,165 @@ def test_the_case_carries_the_log_of_the_sites():
         parsed(site_log=3)
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------- the connectivity service of the retail side
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the profile of the retail side
 
 CONNECTIVITY_PREF, CAPTIVE_PREF = "network.connectivity-service.enabled", "network.captive-portal-service.enabled"
 
 
-def test_the_retail_profile_has_the_connectivity_and_captive_portal_services_on_as_a_user_firefox_has_them():
-    """Marionette's recommended prefs turn both off (remote/shared/RecommendedPreferences.sys.mjs:372 and :375); the defaults of Firefox 159 are connectivity-service true (modules/libpref/init/all.js:3261) and
-    captive-portal-service true for the desktop browser (browser/app/profile/firefox.js:1492)."""
-    assert cells.RETAIL_RESTORED_PREFS == {CAPTIVE_PREF: True, CONNECTIVITY_PREF: True}
-    retail_prefs = cells.side_prefs("retail", parsed("retail"))
-    assert retail_prefs[CONNECTIVITY_PREF] is True and retail_prefs[CAPTIVE_PREF] is True
-    ours = cells.side_prefs("ours", parsed("ours"))
-    assert CONNECTIVITY_PREF not in ours and CAPTIVE_PREF not in ours, "ours is not driven by Marionette: it keeps its own defaults, and the two prefs are not set in its profile"
-    assert cells.effective_prefs(parsed("retail")).keys() == ours.keys(), "the prefs of both browsers are the same; the two of the retail side are on top of them"
+def test_the_retail_browser_of_the_lab_is_launched_with_marionette_recommended_prefs_off():
+    """Marionette's recommended prefs turn the connectivity and captive portal services off, and many more, on the default branch (remote/shared/RecommendedPreferences.sys.mjs:372, :375); with
+    ``remote.prefs.recommended`` false it applies none of them (:528), so the defaults are those of a user's Firefox (modules/libpref/init/all.js:3261, browser/app/profile/firefox.js:1492) and nothing is put back by a pref."""
+    session = cells.CellRetailSession("firefox", {}, {})
+    assert session.marionette_recommended is False
+    prefs = session.profile_prefs()
+    assert prefs["remote.prefs.recommended"] is False
+    assert CONNECTIVITY_PREF not in prefs and CAPTIVE_PREF not in prefs, "a user.js that set them would be a pref that a user's Firefox does not have"
+    assert cells.side_prefs("retail", parsed("retail")) == cells.side_prefs("ours", parsed("ours")), "the prefs of the case are the same for both sides; the retail profile has no pref put back"
 
 
-def test_the_retail_session_is_launched_with_the_two_prefs_and_the_record_lists_them(monkeypatch):
+def test_the_profile_of_the_retail_browser_of_the_lab_is_the_declared_state_and_the_named_differences_and_nothing_else():
+    prefs = cells.lab_retail_prefs(1.0)
+    assert set(prefs) == set(cells.LAB_DECLARED_STATE) | set(cells.LAB_RETAIL_DIFFERENCES)
+    assert all(reason.strip() for reason in cells.LAB_RETAIL_DIFFERENCES.values()), "a pref that a user's Firefox does not have is written with its reason"
+    from invisible_core.prefs import _BASELINE
+
+    for name in cells.LAB_DECLARED_STATE:
+        assert prefs[name] == _BASELINE[name], "%s is the state the core declares for ours" % name
+    assert prefs["termsofuse.acceptedVersion"] == _BASELINE["termsofuse.acceptedVersion"] and prefs["browser.preonboarding.enabled"] is False
+    assert cells.lab_retail_prefs(1.25)["layout.css.devPixelsPerPx"] == "1.25"
+    assert cells.CellRetailSession("firefox", {"a.b": 1}, {}).profile_prefs() == dict(prefs, **{"a.b": 1}), "the prefs of the case are on top, nothing else"
+
+
+def test_a_name_the_core_does_not_declare_any_more_is_an_error_and_not_a_value_made_up(monkeypatch):
+    from invisible_core import prefs as core_prefs
+
+    monkeypatch.setattr(core_prefs, "_BASELINE", {k: v for k, v in core_prefs._BASELINE.items() if k != "termsofuse.acceptedVersion"})
+    with pytest.raises(KeyError, match="termsofuse.acceptedVersion"):
+        cells.lab_declared_state()
+
+
+def test_the_chrome_twins_keep_the_recommended_prefs_and_their_profile():
+    session = cells.CellRetailSession("firefox", {"a.b": 1}, {}, marionette_recommended=True)
+    prefs = session.profile_prefs()
+    assert prefs["browser.startup.page"] == 0 and prefs["layout.css.devPixelsPerPx"] == "1.0" and prefs["a.b"] == 1 and "remote.prefs.recommended" not in prefs
+
+
+def _report(prefs: Dict[str, Any], **changes: Any) -> Dict[str, Any]:
+    """What ``PROFILE_PROBE_JS`` reads of a browser that has the prefs of its user.js and the defaults of a user's Firefox."""
+    live = dict(cells.LAB_RETAIL_DEFAULTS, **prefs)
+    report = {"applied": False, "values": dict(live), "user": {name: True for name in prefs}}
+    report["values"]["marionette.port"] = 49919      # Marionette writes the port it got
+    report.update(changes)
+    return report
+
+
+def test_a_profile_that_is_the_one_it_was_given_has_no_problem():
+    prefs = cells.lab_retail_prefs(1.0)
+    assert cells.retail_profile_problems(_report(prefs), prefs) == []
+
+
+def _windows(report: Dict[str, Any], prefs: Dict[str, Any], **installed: Any) -> Dict[str, Any]:
+    """The report of a Windows browser: the settings of ``UpdateUtils.PER_INSTALLATION_PREFS`` are the installation's, kept in its file; Firefox migrated the user pref into the file and cleared it
+    (UpdateUtils.sys.mjs:686-694), so the pref reads None and is not on the user branch. ``installed``: the value of the installation of each name that is in ``prefs``."""
+    for name in installed:
+        report["values"][name] = None
+        report["user"][name] = False
+    report["installation"] = {"supported": True, "values": dict(installed), "in_file": {name: True for name in installed}}
+    return report
+
+
+def test_the_update_setting_that_windows_keeps_per_installation_is_read_from_the_installation():
+    prefs = cells.lab_retail_prefs(1.0)
+    assert prefs["app.update.auto"] is False
+    report = _windows(_report(prefs), prefs, **{"app.update.auto": False})
+    assert report["values"]["app.update.auto"] is None and not report["user"]["app.update.auto"]
+    assert cells.retail_profile_problems(report, prefs) == [], "the value is the one the installation holds, False, as user.js gave it"
+
+
+def test_the_value_of_the_installation_must_still_be_the_one_of_the_profile_and_come_from_its_file():
+    prefs = cells.lab_retail_prefs(1.0)
+    default_only = _windows(_report(prefs), prefs, **{"app.update.auto": True})      # the default of the setting (true), not the False of user.js
+    default_only["installation"]["in_file"]["app.update.auto"] = False
+    found = cells.retail_profile_problems(default_only, prefs)
+    assert len(found) == 1 and "app.update.auto is True on the installation" in found[0] and "file of the installation: False" in found[0], found
+    wrong = _windows(_report(prefs), prefs, **{"app.update.auto": True})      # a value of the file that is not the one of the profile
+    found = cells.retail_profile_problems(wrong, prefs)
+    assert len(found) == 1 and "app.update.auto is True on the installation" in found[0], found
+    not_in_file = _windows(_report(prefs), prefs, **{"app.update.auto": False})      # the right value, but only by default: not kept by the file
+    not_in_file["installation"]["in_file"]["app.update.auto"] = False
+    assert len(cells.retail_profile_problems(not_in_file, prefs)) == 1
+
+
+def test_where_the_platform_keeps_no_setting_per_installation_the_update_pref_is_read_as_a_pref():
+    prefs = cells.lab_retail_prefs(1.0)
+    linux = _report(prefs, installation={"supported": False, "values": {"app.update.auto": False}, "in_file": {"app.update.auto": True}})
+    assert cells.retail_profile_problems(linux, prefs) == []
+    gone = _report(prefs, installation={"supported": False, "values": {"app.update.auto": False}, "in_file": {"app.update.auto": True}})
+    gone["values"]["app.update.auto"] = None
+    gone["user"]["app.update.auto"] = False
+    found = cells.retail_profile_problems(gone, prefs)
+    assert len(found) == 1 and "app.update.auto is None (user branch: False)" in found[0], found
+
+
+def test_a_browser_on_which_marionette_applied_its_recommended_prefs_is_a_problem():
+    prefs = cells.lab_retail_prefs(1.0)
+    found = cells.retail_profile_problems(_report(prefs, applied=True), prefs)
+    assert len(found) == 1 and "recommended prefs" in found[0], found
+    report = _report(prefs)
+    report["values"][CONNECTIVITY_PREF] = False      # what Marionette sets on the default branch
+    found = cells.retail_profile_problems(report, prefs)
+    assert len(found) == 1 and CONNECTIVITY_PREF in found[0] and "a user's Firefox has" in found[0], found
+
+
+def test_a_pref_of_the_profile_that_is_not_in_effect_is_a_problem_and_a_case_that_names_a_default_is_not():
+    prefs = cells.lab_retail_prefs(1.0)
+    report = _report(prefs)
+    report["values"]["termsofuse.acceptedVersion"] = 3
+    del report["user"]["browser.preonboarding.enabled"]
+    found = cells.retail_profile_problems(report, prefs)
+    assert len(found) == 2 and any("termsofuse.acceptedVersion" in f for f in found) and any("browser.preonboarding.enabled" in f for f in found), found
+    ask = dict(prefs, **{CONNECTIVITY_PREF: False})      # the case says so itself: the pref is in user.js and in effect
+    assert cells.retail_profile_problems(_report(ask), ask) == []
+
+
+def test_the_retail_session_refuses_to_go_on_with_a_profile_that_is_not_the_one_it_was_given(monkeypatch):
+    class Quiet(cells.CellRetailSession):
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    seen: Dict[str, Any] = {}
+
+    def broken(self) -> List[str]:
+        seen["asked"] = True
+        return ["Marionette applied its recommended prefs"]
+
+    import webfont_probe
+
+    class Marionette:
+        def __init__(self, port: int) -> None:
+            pass
+
+        def call(self, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
+            return {"value": "{}"}
+
+    monkeypatch.setattr(webfont_probe, "marionette_active_port", lambda profile, timeout: 1)
+    monkeypatch.setattr(webfont_probe, "_Marionette", Marionette)
+    monkeypatch.setattr(cells, "OwnDisplay", type("Display", (), {"__enter__": lambda self: self, "__exit__": lambda self, *a: None, "environ": lambda self, base: base}))
+    monkeypatch.setattr(cells, "subprocess", type("Subprocess", (), {"Popen": staticmethod(lambda command, **kw: type("P", (), {"pid": 0})()), "DEVNULL": -3}))
+    monkeypatch.setattr(cells.CellRetailSession, "profile_problems", broken)
+    with pytest.raises(RuntimeError, match="not the one it was given.*Marionette applied"):
+        with Quiet("firefox", {}, {}):
+            pass
+    assert seen["asked"]
+
+
+def test_the_retail_session_is_launched_with_the_prefs_of_the_case_and_the_record_lists_them(monkeypatch):
     made: Dict[str, Any] = {}
 
     class Fake(cells.CellRetailSession):
         def __enter__(self) -> "Fake":
             made["prefs"] = self.prefs
+            made["recommended"] = self.marionette_recommended
             return self
 
         def __exit__(self, *exc: Any) -> None:
@@ -1304,8 +1981,8 @@ def test_the_retail_session_is_launched_with_the_two_prefs_and_the_record_lists_
     monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
     record = cells.new_record("retail", "unit")
     cells.run_side("retail", parsed("retail"), record)
-    assert made["prefs"][CONNECTIVITY_PREF] is True and made["prefs"][CAPTIVE_PREF] is True
-    assert record["prefs_that_differ"][CONNECTIVITY_PREF] is True and record["prefs_that_differ"][CAPTIVE_PREF] is True
+    assert made["recommended"] is False and CONNECTIVITY_PREF not in made["prefs"] and CAPTIVE_PREF not in made["prefs"]
+    assert CONNECTIVITY_PREF not in record["prefs_that_differ"] and CAPTIVE_PREF not in record["prefs_that_differ"]
 
 
 def test_ours_is_launched_without_the_two_prefs(monkeypatch):
@@ -1329,7 +2006,7 @@ def test_ours_is_launched_without_the_two_prefs(monkeypatch):
     assert CONNECTIVITY_PREF not in made["extra_prefs"] and CAPTIVE_PREF not in made["extra_prefs"] and CONNECTIVITY_PREF not in record["prefs_that_differ"]
 
 
-def test_a_pref_of_the_case_wins_over_the_restored_one():
+def test_a_pref_of_the_case_is_in_the_profile_of_the_retail_browser():
     assert cells.side_prefs("retail", parsed("retail", prefs={CONNECTIVITY_PREF: False}))[CONNECTIVITY_PREF] is False
 
 
@@ -1340,35 +2017,53 @@ def test_the_selected_runs_of_the_firefox_log_are_five_and_named_as_the_runs_are
     import _dualstack_matrix as matrix
     import test_dualstack_matrix_e2e as e2e
 
-    assert mozlog.SELECTED_RUNS == {"ours-proxy-socks5-both-v4", "ours-direct-cli46", "ours-remote-cli46", "retail-cli46_standard", "retail-clipx_socks4-v6_standard"}
+    assert mozlog.SELECTED_RUNS == {"ours-proxy-socks5-both-v4", "ours-direct-cli46", "ours-remote-cli46", "retail-cli46_standard", "retail-cli46_pxa-socks4-v6_standard"}
     assert mozlog.SELECTED_RUNS == set(mozlog.RUN_MODULES), "the runs are the keys of the map of modules: one source"
     cell_ids = {c.id for c in matrix.cells_catalogue()}
     assert {r[len("ours-"):] for r in mozlog.SELECTED_RUNS if r.startswith("ours-")} <= cell_ids, "a selected cell that is not in the catalogue is never logged"
     assert e2e._run_name("retail-" + matrix.Reference("cli46", "standard").id) in mozlog.SELECTED_RUNS
     socks4_v6 = matrix.cell_by_id("proxy-socks4-v6")
-    assert e2e._run_name("retail-" + socks4_v6.ref_family.id) == "retail-clipx_socks4-v6_standard" in mozlog.SELECTED_RUNS, "the retail browser through the SOCKS4 road whose exit has only IPv6"
+    assert e2e._run_name("retail-" + socks4_v6.ref_family.id) == "retail-cli46_pxa-socks4-v6_standard" in mozlog.SELECTED_RUNS, "the retail browser through the SOCKS4 road whose exit has only IPv6"
     assert mozlog.MOZ_LOG.split(",") == ["timestamp", "sync", "nsHttp:5", "nsHostResolver:5", "TRR:5"] and "rotate" not in mozlog.MOZ_LOG
     assert mozlog.SOCKS4_V6_MOZ_LOG.split(",") == ["timestamp", "sync", "signaling:5", "mtransport:5"]
-    assert {run: modules for run, modules in mozlog.RUN_MODULES.items() if run != "retail-clipx_socks4-v6_standard"} == {run: mozlog.MOZ_LOG for run in mozlog.SELECTED_RUNS - {"retail-clipx_socks4-v6_standard"}}, "the other four runs keep MOZ_LOG"
-    assert mozlog.RUN_MODULES["retail-clipx_socks4-v6_standard"] == mozlog.SOCKS4_V6_MOZ_LOG
+    assert {run: modules for run, modules in mozlog.RUN_MODULES.items() if run != "retail-cli46_pxa-socks4-v6_standard"} == {run: mozlog.MOZ_LOG for run in mozlog.SELECTED_RUNS - {"retail-cli46_pxa-socks4-v6_standard"}}, "the other four runs keep MOZ_LOG"
+    assert mozlog.RUN_MODULES["retail-cli46_pxa-socks4-v6_standard"] == mozlog.SOCKS4_V6_MOZ_LOG
 
 
-def test_a_run_that_is_not_selected_gets_no_log_variable_and_a_selected_one_a_file_of_its_own(tmp_path):
+def test_a_run_that_is_not_selected_gets_no_log_variable_and_a_selected_one_a_file_of_its_own_when_the_option_is_on(tmp_path):
     import _dualstack_mozlog as mozlog
 
-    assert mozlog.environment("ours-direct-cli4", tmp_path) == {} and mozlog.environment("retail-cli46_hint", tmp_path) == {}
-    env = mozlog.environment("ours-direct-cli46", tmp_path)
+    on = {mozlog.OPTION: "1"}
+
+    assert mozlog.environment("ours-direct-cli4", tmp_path, environ=on) == {} and mozlog.environment("retail-cli46_hint", tmp_path, environ=on) == {}
+    env = mozlog.environment("ours-direct-cli46", tmp_path, environ=on)
     assert env["MOZ_LOG"] == mozlog.MOZ_LOG
     name = Path(env["MOZ_LOG_FILE"]).name
     assert name == "mozlog-ours-direct-cli46.%PID.moz.log", "the side and the cell are in the name, and Firefox puts the id of each process where %PID is"
     assert Path(env["MOZ_LOG_FILE"]).parent == tmp_path
-    assert mozlog.environment("retail-cli46_standard", tmp_path)["MOZ_LOG_FILE"].endswith("mozlog-retail-cli46_standard.%PID.moz.log")
+    assert mozlog.environment("retail-cli46_standard", tmp_path, environ=on)["MOZ_LOG_FILE"].endswith("mozlog-retail-cli46_standard.%PID.moz.log")
     for run in ("ours-proxy-socks5-both-v4", "ours-direct-cli46", "ours-remote-cli46", "retail-cli46_standard"):
-        assert mozlog.environment(run, tmp_path)["MOZ_LOG"] == mozlog.MOZ_LOG, run
-    socks4 = mozlog.environment("retail-clipx_socks4-v6_standard", tmp_path)
+        assert mozlog.environment(run, tmp_path, environ=on)["MOZ_LOG"] == mozlog.MOZ_LOG, run
+    socks4 = mozlog.environment("retail-cli46_pxa-socks4-v6_standard", tmp_path, environ=on)
     modules = socks4["MOZ_LOG"].split(",")
     assert "signaling:5" in modules and "mtransport:5" in modules and socks4["MOZ_LOG"] == mozlog.SOCKS4_V6_MOZ_LOG
-    assert Path(socks4["MOZ_LOG_FILE"]).name == "mozlog-retail-clipx_socks4-v6_standard.%PID.moz.log"
+    assert Path(socks4["MOZ_LOG_FILE"]).name == "mozlog-retail-cli46_pxa-socks4-v6_standard.%PID.moz.log"
+
+
+def test_with_the_option_off_no_selected_run_has_a_log_and_the_run_the_control_observes_keeps_its_own(tmp_path, monkeypatch):
+    import _dualstack_heorder as heorder
+    import _dualstack_mozlog as mozlog
+
+    monkeypatch.delenv(mozlog.OPTION, raising=False)
+    assert mozlog.diagnostic() is False and mozlog.diagnostic({}) is False and mozlog.diagnostic({mozlog.OPTION: ""}) is False and mozlog.diagnostic({mozlog.OPTION: "0"}) is False
+    assert {mozlog.diagnostic({mozlog.OPTION: v}) for v in ("1", "true", "True", "yes", "on")} == {True}
+    for run in sorted(mozlog.SELECTED_RUNS):
+        assert mozlog.selected(run) is False and mozlog.environment(run, tmp_path) == {}, "a normal run has no MOZ_LOG: %s" % run
+        assert mozlog.selected(run, {mozlog.OPTION: "true"}) is True
+    observed = mozlog.environment("ours-direct-cli46", tmp_path, observed=True)
+    assert observed["MOZ_LOG"] == heorder.MOZ_LOG and "nsHostResolver" not in observed["MOZ_LOG"] and "TRR" not in observed["MOZ_LOG"], "the control of Happy Eyeballs logs nsHttp only"
+    monkeypatch.setenv(mozlog.OPTION, "1")
+    assert mozlog.selected("ours-direct-cli46") is True and mozlog.environment("ours-direct-cli46", tmp_path)["MOZ_LOG"] == mozlog.MOZ_LOG, "the process environment is the option's default source"
 
 
 def test_the_core_lets_the_log_variables_through_to_the_engine():
@@ -1394,6 +2089,31 @@ def test_every_file_of_a_run_is_compressed_and_only_that_runs(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir() if not p.name.endswith(".gz")) == ["mozlog-ours-remote-cli46.21.moz.log"], "the originals are gone, the other run's file is not touched"
     assert mozlog.compress("ours-direct-cli46", tmp_path) == [], "a second call finds nothing to compress"
     assert mozlog.compress("retail-cli46_standard", tmp_path) == [], "a run with no file is an empty list, not an error"
+
+
+def test_a_diagnostic_run_keeps_the_whole_log_of_the_runs_the_control_observes_a_normal_run_cuts_it():
+    import _dualstack_heorder as heorder
+    import _dualstack_mozlog as mozlog
+
+    on, off = {mozlog.OPTION: "1"}, {}
+    assert mozlog.observed_cut("ours-direct-cli4", off) == heorder.LOG_MARKS, "a normal run: the observed run is cut to the lines of Happy Eyeballs and to those of a connection set up without it"
+    assert mozlog.observed_cut("ours-direct-cli4", on) == "", "a diagnostic run: the observed run keeps every nsHttp line (the prefetch of the channel is one)"
+    assert mozlog.observed_cut("ours-direct-cli46", on) == "", "a selected run (the option on) is never cut: its own log is the diagnosis"
+    assert mozlog.observed_cut("ours-direct-cli46", off) == heorder.LOG_MARKS, "with the option off a run is not selected, so a selected name that the control observes is cut as today"
+    assert mozlog.observed_cut("ours-direct-cli4", {mozlog.OPTION: "0"}) == heorder.LOG_MARKS
+
+
+def test_an_uncut_log_keeps_the_lines_of_the_channel_and_a_cut_one_keeps_only_those_of_happy_eyeballs(tmp_path):
+    import gzip
+    import _dualstack_heorder as heorder
+    import _dualstack_mozlog as mozlog
+
+    prefetch = b"2026-12-16 10:00:00.000000 UTC - [Parent 1: Main Thread]: D/nsHttp nsHttpChannel::MaybeStartDNSPrefetch [this=1]\n"
+    attempt = b"2026-12-16 10:00:00.010000 UTC - [Parent 1: Main Thread]: D/nsHttp HappyEyeballsConnectionAttempt ctor [this=2]\n"
+    for run, only, kept in (("ours-direct-cli4", heorder.LOG_MARK, attempt), ("ours-remote-cli4", "", prefetch + attempt)):
+        (tmp_path / ("mozlog-%s.5.moz.log" % run)).write_bytes(prefetch + attempt)
+        (made,) = mozlog.compress(run, tmp_path, only=only)
+        assert gzip.open(made).read() == kept, run
 
 
 def test_the_report_says_which_file_each_selected_run_made_or_no_file_and_keeps_the_raw_trap_log(tmp_path):
@@ -1485,3 +2205,517 @@ def test_the_report_keeps_the_record_of_every_proxy_process_and_says_where_it_is
     px.write_text("", encoding="utf-8")
     said = e2e.write_diagnostic_logs(world, report, "dualstack-matrix-linux-2of4")
     assert gzip.open(report / "dualstack-matrix-linux-2of4.mozlog" / "proxies-px-log.jsonl.gz").read() == b"", "a proxy that saw nothing leaves an empty record: that is a reading too"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the packets of the DNS in the namespace of the home client (diagnosis only)
+
+class _Tcpdump:
+    """The process that a test hands in place of ``subprocess.Popen``: it says it listens, writes the file the command names, ends when it is signalled, and counts the signals."""
+
+    def __init__(self, command, stderr, code=0, writes=True, listens=True):
+        self.command, self.signals, self.returncode, self.killed = command, [], None, False
+        self._code = code
+        if listens:
+            stderr.write(b"tcpdump: listening on any, link-type LINUX_SLL2\n")
+            stderr.flush()
+        if code != 0 and listens:
+            self.returncode = code
+        if writes:
+            Path(command[command.index("-w") + 1]).write_bytes(b"\xd4\xc3\xb2\xa1packets")
+
+    def poll(self):
+        return self.returncode
+
+    def send_signal(self, sig):
+        self.signals.append(sig)
+        self.returncode = self._code
+
+    def wait(self, seconds=None):
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+        self.returncode = -9
+
+
+def _capture(tmp_path, popen, option="1", platform="linux"):
+    import _dualstack_mozlog as mozlog
+
+    return mozlog.DnsCapture("ds-cli46", tmp_path / "work", {mozlog.OPTION: option}, platform, popen)
+
+
+def test_the_capture_command_exists_only_on_linux_with_the_option_on_and_names_the_namespace_it_is_given(tmp_path):
+    import _dualstack_lab as lab
+    import _dualstack_mozlog as mozlog
+
+    target = tmp_path / "dns.pcap"
+    ns = lab.client(lab.DUAL_STACK).ns
+    command = mozlog.capture_command(ns, target, "linux", {mozlog.OPTION: "1"})
+    assert command[:5] == ["ip", "netns", "exec", ns, "tcpdump"] and command[-2:] == ["port", "53"] and str(target) in command and "-U" in command and "any" in command
+    assert command[command.index("-i") + 1] == "any" and command[command.index("-w") + 1] == str(target)
+    assert mozlog.capture_command(ns, target, "linux", {}) is None, "no option, no capture"
+    assert mozlog.capture_command(ns, target, "linux", {mozlog.OPTION: "0"}) is None
+    assert mozlog.capture_command(ns, target, "win32", {mozlog.OPTION: "1"}) is None, "no capture on Windows"
+
+
+def test_a_capture_that_runs_ends_with_sigterm_and_leaves_its_file_gzipped_next_to_the_dns_log(tmp_path):
+    import gzip
+    import signal
+    import _dualstack_mozlog as mozlog
+
+    made = []
+
+    def popen(command, stdin, stdout, stderr):
+        made.append(_Tcpdump(command, stderr))
+        return made[0]
+
+    capture = _capture(tmp_path, popen)
+    capture.start()
+    assert len(made) == 1 and made[0].command[:4] == ["ip", "netns", "exec", "ds-cli46"]
+    assert capture.finish(tmp_path / "report") == mozlog.CAPTURE_NAME
+    assert made[0].signals == [signal.SIGTERM] and not made[0].killed, "the process is closed with SIGTERM"
+    assert gzip.open(tmp_path / "report" / mozlog.CAPTURE_NAME).read().endswith(b"packets") and not (tmp_path / "report" / mozlog.CAPTURE_NOTE).exists()
+    capture.stop()
+    assert made[0].signals == [signal.SIGTERM], "a second stop (the close of the lab) does nothing"
+
+
+def test_a_capture_that_the_part_leaves_by_a_failure_is_still_ended_by_the_stop_of_the_lab(tmp_path):
+    import signal
+
+    made = []
+    capture = _capture(tmp_path, lambda command, stdin, stdout, stderr: made.append(_Tcpdump(command, stderr)) or made[0])
+    capture.start()
+    capture.stop()
+    assert made[0].signals == [signal.SIGTERM]
+
+
+def test_a_tcpdump_that_is_missing_or_fails_is_a_note_that_says_why_and_the_part_goes_on(tmp_path):
+    import _dualstack_mozlog as mozlog
+
+    def missing(command, stdin, stdout, stderr):
+        stderr.write(b"exec of \"tcpdump\" failed: No such file or directory\n")
+        stderr.flush()
+        return _Tcpdump(command, stderr, code=1, writes=False, listens=False)
+
+    capture = _capture(tmp_path, missing)
+    capture.start()
+    assert capture.finish(tmp_path / "report") == mozlog.CAPTURE_NOTE
+    note = (tmp_path / "report" / mozlog.CAPTURE_NOTE).read_text(encoding="utf-8")
+    assert "exit 1" in note and "No such file" in note and not (tmp_path / "report" / mozlog.CAPTURE_NAME).exists()
+
+    def refused(command, stdin, stdout, stderr):
+        raise PermissionError("no ip")
+
+    capture = _capture(tmp_path / "b", refused)
+    capture.start()
+    assert capture.finish(tmp_path / "b" / "report") == mozlog.CAPTURE_NOTE
+    assert "PermissionError: no ip" in (tmp_path / "b" / "report" / mozlog.CAPTURE_NOTE).read_text(encoding="utf-8")
+    capture.stop()
+
+
+def test_a_capture_that_is_off_starts_nothing_and_writes_nothing(tmp_path):
+    def popen(*args, **kwargs):
+        raise AssertionError("the capture started although it is off")
+
+    for option, platform in (("", "linux"), ("1", "win32")):
+        capture = _capture(tmp_path, popen, option, platform)
+        capture.start()
+        assert capture.finish(tmp_path / "report") is None
+        capture.stop()
+    assert not (tmp_path / "report").exists()
+
+
+def test_the_report_says_where_the_packets_of_the_dns_are_or_no_file(tmp_path):
+    import _dualstack_mozlog as mozlog
+    import test_dualstack_matrix_e2e as e2e
+
+    work, report = tmp_path / "work", tmp_path / "report"
+    work.mkdir()
+    world = e2e.World("linux", work, None, work / "ca", work / "geo", lambda net: [], work / "s.jsonl", [], None, {}, None)
+    assert e2e.write_diagnostic_logs(world, report, "dualstack-matrix-linux-1of4")["dns_cli46_capture"] == mozlog.NO_FILE
+    world.capture = _capture(tmp_path, lambda command, stdin, stdout, stderr: _Tcpdump(command, stderr))
+    world.capture.start()
+    said = e2e.write_diagnostic_logs(world, report, "dualstack-matrix-linux-1of4")
+    assert said["dns_cli46_capture"] == "dualstack-matrix-linux-1of4.mozlog/" + mozlog.CAPTURE_NAME
+    assert (report / "dualstack-matrix-linux-1of4.mozlog" / mozlog.CAPTURE_NAME).is_file()
+
+
+def test_the_lab_starts_the_capture_of_the_home_client_when_it_is_up_and_closes_it_before_the_lab():
+    import inspect
+    import test_dualstack_matrix_e2e as e2e
+
+    source = inspect.getsource(e2e.build_world)
+    assert "lab.client(lab.DUAL_STACK).ns" in source, "the namespace comes from the plan of the lab"
+    assert source.index("linux.teardown") < source.index("capture.stop") < source.index("capture.start()") < source.index("geoip"), "the close of the capture is registered after the lab's, so it runs before it; it starts before the runs"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a guard that ends a wait is a blocked error, never a reading
+
+def test_the_deadline_of_the_visits_that_wait_for_quic_leaves_a_blocked_error_in_the_record(tmp_path):
+    """RED on the code that leaves the record with no error when the deadline ends the visits: the destination then read ``no-h3``, as a browser that used no QUIC."""
+    log = tmp_path / "services.jsonl"
+    record = run_visits(QuicTab(log, quic_from=None, clock=FakeClock(), handshake_at=2), quic_case(log, h3_visits=1))
+    assert [r["quic"]["deadline"] for r in record["visits"]][-1] is True
+    blocked = [e for e in record["errors"] if e.startswith("blocked:")]
+    assert len(blocked) == 1 and "no request over QUIC within the guard of %d s" % cells.QUIC_DEADLINE_S in blocked[0] and "dual" in blocked[0] and "a QUIC handshake reached the port" in blocked[0], record["errors"]
+
+
+def test_a_destination_that_got_its_request_over_quic_leaves_no_blocked_error(tmp_path):
+    log = tmp_path / "services.jsonl"
+    record = run_visits(QuicTab(log, quic_from=3, clock=FakeClock()), quic_case(log))
+    assert record["errors"] == []
+
+
+class UrlTab(cells.Tab):
+    """A tab whose navigation ends with ``problem`` and whose address is ``url``: it never changes by itself."""
+
+    def __init__(self, problem: Optional[str], url: Optional[str]) -> None:
+        self.problem, self.url = problem, url
+
+    def goto(self, url: str) -> Optional[str]:
+        return self.problem
+
+    def current_url(self) -> Optional[str]:
+        return self.url
+
+    def pause(self) -> None:
+        pass
+
+
+def test_a_navigation_that_named_the_error_page_and_never_showed_it_is_a_blocked_error():
+    """RED on the code that waited for the page of the error and went on in silence when the deadline ended the wait."""
+    problem = "Page.goto: Navigation to https://dual.test/family?v=1 is interrupted by another navigation to about:neterror?e=dnsNotFound&u=x"
+    errors: List[str] = []
+    row = cells.read_visit(UrlTab(problem, "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", errors)
+    assert row["outcome"] == "error:dnsNotFound"
+    assert len(errors) == 1 and errors[0].startswith("blocked:") and "dnsNotFound" in errors[0] and "default/dual/1" in errors[0], errors
+    shown: List[str] = []
+    cells.read_visit(UrlTab(problem, "about:neterror?e=dnsNotFound&u=x"), "default", "dual", 1, "https://dual.test/family?v=1", shown)
+    assert shown == [], "the page of the error is in the tab: nothing is blocked"
+
+
+def test_a_navigation_that_named_a_failure_and_left_no_page_of_the_error_is_a_blocked_error_and_the_row_keeps_the_name():
+    """NS_ERROR_CONNECTION_REFUSED is in the list of the failures of the top level that bring the page of the error (nsDocShell.cpp:6178-6180, ``FilterStatusForErrorPage``; shown when the status is filtered as an error, :6359-6366,
+    and its ``document.documentURI`` holds the code: juggler/tests/navigation_refused_before_a_channel.test.mjs), so a tab that shows none within the guard is a blocked error that names the failure; the row keeps the name Mozilla gave."""
+    errors: List[str] = []
+    row = cells.read_visit(UrlTab("Page.goto: NS_ERROR_CONNECTION_REFUSED", "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", errors)
+    assert row["outcome"] == "error:NS_ERROR_CONNECTION_REFUSED" and (row["error_page"], row["error_name"]) == (None, "NS_ERROR_CONNECTION_REFUSED")
+    assert len(errors) == 1 and errors[0].startswith("blocked:") and "NS_ERROR_CONNECTION_REFUSED" in errors[0] and "default/dual/1" in errors[0], errors
+
+
+class EngineTab(cells.Tab):
+    """A side that answers a refused navigation with the name of the failure alone, and puts the page of the error in the tab after the answer (``looks`` looks of the address later), as the engine does."""
+
+    def __init__(self, name: str, page: str, looks: int = 2) -> None:
+        self.name, self.page, self.looks, self.seen = name, page, looks, 0
+        self.url = "about:blank"
+
+    def goto(self, url: str) -> Optional[str]:
+        return "Page.goto: %s\nCall log:\n  - navigating to %s" % (self.name, url)
+
+    def current_url(self) -> Optional[str]:
+        self.seen += 1
+        if self.seen > self.looks:
+            self.url = self.page
+        return self.url
+
+    def pause(self) -> None:
+        pass
+
+
+def test_a_side_that_names_the_failure_and_shows_the_page_after_it_reads_the_code_of_the_page_as_the_side_whose_answer_holds_it(monkeypatch):
+    """RED on the code that read the address of the tab at the moment of the answer, before the page of the error was in it: the row said the name of the failure where retail said the code of the page."""
+    monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 30.0)
+    page = "about:neterror?e=httpErrorPage&u=https%3A//dual.test/&c=UTF-8&d=x"
+    url = "https://dual.test/family?v=1"
+    engine_errors: List[str] = []
+    engine = cells.read_visit(EngineTab("NS_ERROR_NET_EMPTY_RESPONSE", page), "default", "dual", 1, url, engine_errors)
+    marionette = cells.read_visit(UrlTab("unknown error: Reached error page: " + page, "about:blank"), "default", "dual", 1, url, [])
+    assert engine["outcome"] == marionette["outcome"] == "error:httpErrorPage", (engine, marionette)
+    assert (engine["error_page"], engine["error_name"]) == ("httpErrorPage", "NS_ERROR_NET_EMPTY_RESPONSE"), "both the code of the page and the name of the failure are written"
+    assert (marionette["error_page"], marionette["error_name"]) == ("httpErrorPage", None), "a side whose answer has no name writes none"
+    assert engine_errors == [], "the page was in the tab: nothing is blocked"
+
+
+def test_a_failure_with_no_page_in_the_tab_is_written_by_its_name_and_the_row_has_no_code():
+    row = cells.read_visit(UrlTab("Page.goto: NS_ERROR_NET_EMPTY_RESPONSE", "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", [])
+    assert (row["outcome"], row["error_page"], row["error_name"]) == ("error:NS_ERROR_NET_EMPTY_RESPONSE", None, "NS_ERROR_NET_EMPTY_RESPONSE")
+
+
+class PlaywrightPage:
+    """The page object of the wrapper's client as the engine answers it after a refused navigation: ``url`` is the address Juggler committed (``docShell.currentURI``, juggler/content/FrameTree.js:459, which on an error
+    page stays the refused address), and ``document.documentURI`` is the one that holds the page of the error (``about:neterror?e=<code>``: the test juggler/tests/navigation_refused_before_a_channel.test.mjs records it). It shows
+    that page after ``looks`` reads of the document, and a ``None`` for ``looks`` is a page that never shows it. A read of the document that ``fails`` raises, as a page with no context does. The clock is the fake one of the wait:
+    the pause of the tab moves it, nothing sleeps."""
+
+    def __init__(self, refused: str, failure: Optional[str], page: Optional[str] = None, looks: Optional[int] = 2, fails: bool = False, document: Optional[str] = None) -> None:
+        self.url, self.failure, self.page, self.looks, self.fails, self.document = refused, failure, page, looks, fails, document
+        self.reads, self.clock = 0, FakeClock()
+
+    def goto(self, url: str, wait_until: str = "load", timeout: float = 0) -> None:
+        if self.failure is not None:
+            raise RuntimeError("Page.goto: %s\nCall log:\n  - navigating to %s" % (self.failure, url))
+        self.url = url
+
+    def evaluate(self, expression: str) -> Any:
+        if expression == "document.documentURI":
+            if self.fails:
+                raise RuntimeError("Page.evaluate: Execution context was destroyed")
+            self.reads += 1
+            if self.document is not None:
+                return self.document
+            return self.page if self.page is not None and self.looks is not None and self.reads > self.looks else "about:blank"
+        assert expression.startswith("() => "), expression
+        return json.dumps({"ok": True, "value": {"uri": self.url, "text": json.dumps({"family": 4, "protocol": "h2"}), "hop": "h2"}})
+
+    def wait_for_timeout(self, milliseconds: float) -> None:
+        self.clock.now += milliseconds / 1000.0
+
+
+@pytest.fixture
+def fake_clock_of_the_wait(monkeypatch):
+    """A guard of the wait that ends by the clock of the page (the pause moves it), so a wait that never ends costs no time."""
+    monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 6.0)
+
+    def tab_of(page: PlaywrightPage) -> cells.OursTab:
+        real = cells.wait_until
+        monkeypatch.setattr(cells, "wait_until", lambda condition, seconds, pump, clock=None: real(condition, seconds, pump, page.clock))
+        return cells.OursTab(page)
+
+    return tab_of
+
+
+REFUSED = "https://dual.test:40001/"
+ERROR_PAGE = "about:neterror?e=httpErrorPage&u=https%3A//dual.test%3A40001/&c=UTF-8&d=x"
+
+
+def test_the_leg_of_ours_reads_the_code_of_the_error_page_from_the_document_when_the_tab_keeps_the_refused_address(fake_clock_of_the_wait):
+    """RED on the code that read the address of the tab (``page.url``, the refused address) for the code of the page: the wait ended at the guard and the row had the name of the failure with no code, where retail
+    (``document.documentURI``) writes ``httpErrorPage``."""
+    page = PlaywrightPage(REFUSED, "NS_ERROR_NET_EMPTY_RESPONSE", ERROR_PAGE)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert row["outcome"] == "error:httpErrorPage", row
+    assert (row["error_page"], row["error_name"]) == ("httpErrorPage", "NS_ERROR_NET_EMPTY_RESPONSE")
+    assert errors == [], "the page of the error was in the document: nothing is blocked"
+    assert page.url == REFUSED, "the address of the tab is the refused one: it is not where the code is"
+
+
+def test_a_visit_that_failed_by_a_name_and_whose_document_never_shows_the_page_is_a_blocked_error(fake_clock_of_the_wait):
+    """RED on the code that went on in silence on the name when the guard ended the wait: the record had no error, as if the page of the error was never to come."""
+    page = PlaywrightPage(REFUSED, "NS_ERROR_NET_EMPTY_RESPONSE", fails=True)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert row["outcome"] == "error:NS_ERROR_NET_EMPTY_RESPONSE" and (row["error_page"], row["error_name"]) == (None, "NS_ERROR_NET_EMPTY_RESPONSE"), row
+    assert len(errors) == 1 and errors[0].startswith("blocked:"), errors
+    assert "NS_ERROR_NET_EMPTY_RESPONSE" in errors[0] and "default/dual/1" in errors[0] and "the guard of %d s" % cells.SETTLE_DEADLINE_S in errors[0], errors
+
+
+def test_a_visit_that_failed_by_a_name_that_brings_no_page_of_the_error_is_read_by_the_name_with_no_wait_and_no_error(fake_clock_of_the_wait):
+    """RED on the code that waited for the page of the error after every name: for a status the docshell filters to NS_OK (``FilterStatusForErrorPage``, nsDocShell.cpp:6252: the tab is left where it was, and
+    ``DisplayLoadError`` is only called for a filtered error, :6359-6366) the wait ended at the guard and the record had a blocked error for a page that was never to come."""
+    name = "NS_ERROR_ABORT"      # in no list of the filter: the test below holds it out of ERROR_PAGE_NAMES
+    page = PlaywrightPage(REFUSED, name)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert row["outcome"] == "error:" + name and (row["error_page"], row["error_name"]) == (None, name), row
+    assert errors == [], errors
+    assert page.clock.now == 0.0, "the wait never paused: the fake clock did not move (the old code waited the whole guard, %d s)" % cells.SETTLE_DEADLINE_S
+    assert page.reads == 1, "the document was read once, before the answer of the visit, and never again"
+
+
+def test_the_names_that_bring_the_page_of_the_error_are_those_of_the_filter_of_the_docshell():
+    """The set is bound to the source (nsDocShell.cpp:6178-6219 and :3605/:9028 of the build 159) as far as a runner with no Mozilla can: the four names the run 50582651340 and its neighbours showed are in it (each is in a list
+    of ``FilterStatusForErrorPage``: UNKNOWN_HOST and CONNECTION_REFUSED :6179-6180, NET_ERROR_RESPONSE and NET_EMPTY_RESPONSE :6196-6197), the name Juggler reports for a navigation the browser itself interrupted
+    (NS_BINDING_ABORTED, FrameTree.js:517-551) is not, and neither is a name that the filter returns as NS_OK, nor the unknown protocol of a page-triggered load (:6224-6240). The count is that of the extraction (42 + 1)."""
+    names = getattr(cells, "ERROR_PAGE_NAMES", frozenset())
+    for shown in ("NS_ERROR_UNKNOWN_HOST", "NS_ERROR_CONNECTION_REFUSED", "NS_ERROR_NET_ERROR_RESPONSE", "NS_ERROR_NET_EMPTY_RESPONSE", "NS_ERROR_PORT_ACCESS_NOT_ALLOWED"):
+        assert shown in names, shown
+    for left in ("NS_BINDING_ABORTED", "NS_ERROR_ABORT", "NS_ERROR_UNKNOWN_PROTOCOL", "NS_ERROR_DOCUMENT_NOT_CACHED", "NS_OK"):
+        assert left not in names, left
+    assert len(names) == 43 and all(re.fullmatch(r"NS_ERROR_[A-Z0-9_]+", n) for n in names), sorted(names)
+
+
+def test_a_visit_that_came_reads_the_page_after_the_address_of_the_document_as_before(fake_clock_of_the_wait):
+    page = PlaywrightPage(REFUSED, None, document=REFUSED)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert (row["outcome"], row["family"], row["protocol"]) == ("ok", 4, "h2") and "error_page" not in row, row
+    assert errors == []
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the prefs of the build
+
+IDLE_PREF = "network.http.http3.idle_timeout"
+
+
+def test_a_case_may_ask_for_the_prefs_of_the_build_and_has_none_by_default():
+    assert parsed().get("read_prefs") == [] and parsed(read_prefs=[IDLE_PREF, "a.b"]).get("read_prefs") == [IDLE_PREF, "a.b"]
+
+
+@pytest.mark.parametrize("names", [[], IDLE_PREF, [1], [""], [IDLE_PREF, IDLE_PREF]])
+def test_a_list_of_prefs_that_is_not_a_list_of_distinct_names_is_refused(names):
+    with pytest.raises(cells.CaseError, match="read_prefs"):
+        parsed(read_prefs=names)
+
+
+class ChromeSession:
+    """A retail session that answers the chrome script that reads a pref: ``answers`` is ``{name: what the browser holds (None: no such pref)}``, and a name that is an exception fails the read."""
+
+    def __init__(self, answers: Dict[str, Any]) -> None:
+        self.answers = answers
+        self.calls: List[Tuple[str, str, Any]] = []
+
+    def call(self, context: str, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        self.calls.append((context, command, params["args"]))
+        value = self.answers[params["args"][0]]
+        if isinstance(value, Exception):
+            raise value
+        return {"value": json.dumps({"value": value})}
+
+
+def test_the_prefs_of_a_retail_build_are_read_once_in_chrome_and_a_read_that_failed_is_unmeasured_with_its_reason():
+    session = ChromeSession({IDLE_PREF: 30, "no.such": None, "broken": RuntimeError("chrome is gone")})
+    errors: List[str] = []
+    found = cells.read_retail_prefs(session, [IDLE_PREF, "no.such", "broken"], errors)
+    assert found[IDLE_PREF] == {"branch": "effective", "value": 30}, "the value the browser holds is the record's, not a number of the test"
+    assert found["no.such"]["value"] == cells.UNMEASURED and found["broken"]["value"] == cells.UNMEASURED
+    assert len(errors) == 2 and "no pref named no.such" in errors[0] and "broken was not read" in errors[1] and "chrome is gone" in errors[1], errors
+    assert [call[:2] for call in session.calls] == [("chrome", "WebDriver:ExecuteScript")] * 3 and [call[2] for call in session.calls] == [[IDLE_PREF], ["no.such"], ["broken"]]
+
+
+def test_the_command_that_reads_the_prefs_of_ours_writes_its_answer_and_an_unreadable_one_is_unmeasured(monkeypatch, tmp_path):
+    case_file, out = tmp_path / "case.json", tmp_path / "out" / "prefs.json"
+    case_file.write_text(json.dumps(case_of(read_prefs=[IDLE_PREF])), encoding="utf-8")
+    monkeypatch.setattr(cells, "read_ours_prefs", lambda case: {"build_prefs": {name: cells.pref_reading(30) for name in case["read_prefs"]}, "errors": []})
+    assert cells.main(["prefs", "--side", "ours", "--case", str(case_file), "--out", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8")) == {"build_prefs": {IDLE_PREF: {"branch": "effective", "value": 30}}, "errors": []}
+
+    def fails(case: Dict[str, Any]) -> Dict[str, Any]:
+        raise RuntimeError("the launch failed")
+
+    monkeypatch.setattr(cells, "read_ours_prefs", fails)
+    assert cells.main(["prefs", "--side", "ours", "--case", str(case_file), "--out", str(out)]) == 0
+    answer = json.loads(out.read_text(encoding="utf-8"))
+    assert answer["build_prefs"][IDLE_PREF]["value"] == cells.UNMEASURED and "the launch failed" in answer["errors"][0], answer
+
+
+def test_ours_remote_is_refused_the_prefs_of_the_build_by_the_case_and_by_the_command_and_never_read_half_way(tmp_path):
+    with pytest.raises(cells.CaseError, match="read_prefs.*ours-remote"):
+        parsed("ours-remote", read_prefs=[IDLE_PREF])
+    case_file, out = tmp_path / "case.json", tmp_path / "out" / "prefs.json"
+    case_file.write_text(json.dumps(case_of(read_prefs=[IDLE_PREF])), encoding="utf-8")
+    assert cells.main(["prefs", "--side", "ours-remote", "--case", str(case_file), "--out", str(out)]) == 2
+    assert "ours-remote" in json.loads(out.read_text(encoding="utf-8"))["errors"][0], "the answer says why, and has no pref"
+
+
+class FakeSession:
+    """What ``read_ours_prefs`` opens in place of the wrapper: it records the case, the profile and ``probe`` it was made with, and the environment while it was open."""
+
+    made: List[Dict[str, Any]] = []
+
+    def __init__(self, case: Dict[str, Any], profile: Any, probe: bool = False) -> None:
+        self.record = {"profile": profile, "probe": probe, "allowed": None}
+        FakeSession.made.append(self.record)
+
+    def __enter__(self) -> "FakeSession":
+        self.record["allowed"] = os.environ.get("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS")
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        return None
+
+    # The launch that reads the prefs opens a page before it asks for its session (``ours_browser(...).new_page``): the stand-in is its own browser, and its own persistent browser.
+    @property
+    def browser(self) -> "FakeSession":
+        return self
+
+    def _patch_new_context_defaults(self, root: Any) -> None:
+        return None
+
+    def new_page(self, **kwargs: Any) -> object:
+        return object()
+
+
+class FakeMarionette:
+    def __init__(self, port: Any) -> None:
+        pass
+
+    def call(self, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        return {"value": json.dumps({"value": 30})} if command == "WebDriver:ExecuteScript" else {}
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("changes, kind, taken", [
+    pytest.param({"ca_bundle": "ca.pem"}, "trusting", "trusting_profile", id="the-profile-that-trusts-the-ca-of-the-lab"),
+    pytest.param({"profile_model": "model-dir"}, "model", "returning_profile", id="the-copy-of-the-model-of-a-browser-that-comes-back"),
+])
+def test_the_launch_that_reads_the_prefs_of_ours_has_the_profile_of_the_measured_launch_and_only_the_three_differences_of_marionette(monkeypatch, tmp_path, changes, kind, taken):
+    import webfont_probe
+
+    FakeSession.made = []
+    profile = tmp_path / "profile"
+    called: List[str] = []
+    for name in ("trusting_profile", "returning_profile"):
+        monkeypatch.setattr(cells, name, lambda stack, case, name=name: called.append(name) or profile)
+    monkeypatch.setattr(cells, "ours_session", FakeSession)
+    ports: List[Any] = []
+    monkeypatch.setattr(webfont_probe, "marionette_active_port", lambda found=None, **kw: ports.append(found) or 1)
+    monkeypatch.setattr(webfont_probe, "_Marionette", FakeMarionette)
+    answer = cells.read_ours_prefs(parsed(read_prefs=[IDLE_PREF], **changes))
+    assert called == [taken], "the profile is made as open_ours makes it for this case (%s), not None: %s" % (taken, called)
+    assert FakeSession.made == [{"profile": profile, "probe": True, "allowed": "1"}] and ports == [profile], "the launch is the measured one with probe=True, on that profile, and the port is read from it"
+    assert answer["launch"] == {"profile": kind, "differs_from_the_measured_launch": list(getattr(cells, "PREFS_LAUNCH_DIFFERENCES", ()))} and len(answer["launch"]["differs_from_the_measured_launch"]) == 3, answer["launch"]
+    assert answer["build_prefs"] == {IDLE_PREF: {"branch": "effective", "value": 30}}
+
+
+def test_the_session_that_reads_the_prefs_differs_from_the_measured_one_by_the_marionette_argument_and_the_marionette_pref_alone(monkeypatch):
+    import invisible_playwright
+
+    made: List[Dict[str, Any]] = []
+    monkeypatch.setattr(invisible_playwright, "InvisiblePlaywright", lambda *args, **kwargs: made.append(dict(kwargs, args=args)))
+    case = parsed(prefs={"a.b": 1})
+    cells.ours_session(case, None)
+    cells.ours_session(case, None, probe=True)
+    measured, probe = made
+    assert {k for k in set(measured) | set(probe) if measured.get(k) != probe.get(k)} == {"extra_args", "extra_prefs"}, "only the argument and the prefs differ: %s %s" % (measured, probe)
+    assert probe["extra_args"] == list(cells.MARIONETTE_ARGS) and measured.get("extra_args") is None
+    assert {k: v for k, v in probe["extra_prefs"].items() if k not in measured["extra_prefs"]} == {"marionette.port": 0} and {k: v for k, v in probe["extra_prefs"].items() if k in measured["extra_prefs"]} == measured["extra_prefs"]
+    assert [d for d in getattr(cells, "PREFS_LAUNCH_DIFFERENCES", ()) if "marionette" in d.lower()] and len(cells.PREFS_LAUNCH_DIFFERENCES) == 3, "the record lists the argument, the variable and the pref"
+
+
+@pytest.mark.parametrize("profile_model, taken", [
+    pytest.param(None, "trusting_profile", id="no-model-is-the-profile-that-trusts-the-ca-of-the-lab"),
+    pytest.param("model-dir", "returning_profile", id="a-model-is-the-copy-of-the-model-of-a-browser-that-comes-back"),
+])
+def test_the_profile_of_ours_is_chosen_by_one_function_from_the_model_of_the_case(monkeypatch, profile_model, taken):
+    sentinels = {"trusting_profile": object(), "returning_profile": object()}
+    called: List[str] = []
+    for name, sentinel in sentinels.items():
+        monkeypatch.setattr(cells, name, lambda stack, case, name=name, sentinel=sentinel: called.append(name) or sentinel)
+    assert cells.launch_profile(None, parsed(profile_model=profile_model)) is sentinels[taken] and called == [taken], called
+
+
+class Stopped(Exception):
+    """Raised by the stand-in of ``ours_session`` once it has the profile it was given: nothing is launched."""
+
+
+@pytest.mark.parametrize("launch", ["open_ours", "read_ours_prefs"])
+def test_the_launch_of_the_run_and_the_launch_that_reads_the_prefs_both_take_their_profile_from_the_one_function(monkeypatch, launch):
+    sentinel = object()
+    given: List[Any] = []
+    monkeypatch.setattr(cells, "launch_profile", lambda stack, case: sentinel)
+
+    def session(case: Dict[str, Any], profile: Any, probe: bool = False) -> Any:
+        given.append(profile)
+        raise Stopped()
+
+    monkeypatch.setattr(cells, "ours_session", session)
+    with contextlib.ExitStack() as stack, pytest.raises(Stopped):
+        if launch == "open_ours":
+            cells.open_ours(stack, parsed(read_prefs=[IDLE_PREF]))
+        else:
+            cells.read_ours_prefs(parsed(read_prefs=[IDLE_PREF]))
+    assert given == [sentinel], "the profile that ours_session gets is the one launch_profile gave, not one chosen again in %s: %s" % (launch, given)

@@ -13,8 +13,9 @@ import threading
 
 import pytest
 
-from _doh_servers import DOH_BOOTSTRAP, DOH_HOST, DOH_PATH, FakeDoh, QTYPE_A, encode_query, wait_until
-from _http_proxy import HttpProxy, basic
+from _doh_servers import DOH_BOOTSTRAP, DOH_HOST, DOH_PATH, FakeDoh, QTYPE_A, declared_forms_problems, encode_query, road_form_problems, wait_until
+from _http_proxy import HttpProxy, basic, page_road_problems, road_evidence
+from _socks_servers import EXIT, declare_exit, forget_exit
 
 pytestmark = pytest.mark.unit
 
@@ -159,10 +160,40 @@ def test_a_connect_to_loopback_is_relayed_and_one_that_would_leave_it_is_refused
         s, status, _h = _connect_raw(proxy, "198.51.100.77:443")
         s.close()
         assert status.split()[1] == "403"
-        s, status, _h = _connect_raw(proxy, "page-a.test:443")
+        s, status, _h = _connect_raw(proxy, "unknown.test:443")
         s.close()
-        assert status.split()[1] == "403", "a name is refused, not resolved"
+        assert status.split()[1] == "502", "a name the zone does not know is not resolved by anything else"
         assert wait_until(lambda: len(proxy.seen) == 3, 5)
+    listener.close()
+
+
+def test_a_connect_to_a_name_of_the_zone_is_resolved_by_the_zone_and_the_tunnel_works(doh):
+    """What a real proxy does with ``CONNECT name:port``: it resolves the name (here with the zone of the FakeDoh, the one table of names of
+    the lab) and tunnels to the address. The request is recorded with the name as it was received; a name the zone does not know is 502."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+
+    def serve():
+        c, _ = listener.accept()
+        c.sendall(c.recv(100).upper())
+        c.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    port = listener.getsockname()[1]
+    with HttpProxy("http1", doh) as proxy:
+        s, status, _h = _connect_raw(proxy, "page-a.test:%d" % port)
+        assert status.split()[1] == "200"
+        s.sendall(b"ping")
+        assert s.recv(10) == b"PING"
+        s.close()
+        s, status, _h = _connect_raw(proxy, "not-in-the-zone.test:%d" % port)
+        s.close()
+        assert status.split()[1] == "502"
+        assert wait_until(lambda: len(proxy.seen) == 2, 5)
+        assert proxy.connects == [("page-a.test", port)]
+        assert [(h, p) for _event, h, p in proxy.connect_events] == [("page-a.test", port), ("not-in-the-zone.test", port)]
+        assert proxy.connect_events[0][0] < proxy.connect_events[1][0], "the events of the lab are in the order the requests came"
     listener.close()
 
 
@@ -208,3 +239,476 @@ def test_a_plain_get_in_the_absolute_form_is_forwarded_by_the_zone_of_the_doh(do
     finally:
         server.shutdown()
         server.server_close()
+
+
+# --- page_road_problems: the proof the e2e of the page behind an http proxy rests on ---------------------------------
+# The road of a plain-text page behind an http proxy is the one the engine chooses from what the core put on the wire for that proxy
+# (`forms.port_80`, `_doh_servers.plain_http_road`). Where the proxy accepts the CONNECT to port 80 the browser asks the DoH for the name THROUGH the proxy,
+# then CONNECTs to the ADDRESS the DoH answered (or to the NAME, on a road that is not measured); anywhere else it sends a GET in absolute form that names
+# the page and the proxy resolves it. `page_road_problems` judges the page by the road; each test below drives a real HttpProxy and a real FakeDoh with
+# raw sockets, as a client that took one road or another would.
+
+def _ask_doh(proxy, name, authorization=None):
+    """The DoH query of `name` through the proxy: CONNECT to the DoH address, TLS, one POST. True when it was answered."""
+    s, status, _h = _connect_raw(proxy, "%s:443" % DOH_BOOTSTRAP, authorization)
+    if status.split()[1] != "200":
+        s.close()
+        return False
+    return _post_the_query(s, name)
+
+
+def _post_the_query(s, name):
+    """One DoH query of `name` on a socket that reaches the FakeDoh (through a tunnel, or direct), over TLS. True when it was answered."""
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    context.set_alpn_protocols(["http/1.1"])
+    tls = context.wrap_socket(s, server_hostname=DOH_HOST)
+    message = encode_query(name, QTYPE_A)
+    tls.sendall(("POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/dns-message\r\n"
+                 "Content-Length: %d\r\nConnection: close\r\n\r\n" % (DOH_PATH, DOH_HOST, len(message))).encode() + message)
+    reply = b""
+    while True:
+        chunk = tls.recv(65536)
+        if not chunk:
+            break
+        reply += chunk
+    tls.close()
+    return reply.startswith(b"HTTP/1.1 200")
+
+
+def _get(sock, host_header):
+    """A plain GET of / on an open socket (a tunnel, or a direct connection): the body of the answer."""
+    sock.sendall(("GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" % host_header).encode())
+    reply = b""
+    while True:
+        chunk = sock.recv(65536)
+        if not chunk:
+            break
+        reply += chunk
+    return reply.partition(b"\r\n\r\n")[2].decode()
+
+
+def _through_the_proxy(proxy, pages, authorization=None):
+    """What the browser of engine 75 does: the name to the DoH through the proxy, then CONNECT to the address, then the page."""
+    _ask_doh(proxy, "page-a.test", authorization)
+    s, status, _h = _connect_raw(proxy, "127.0.0.1:%d" % pages.port, authorization)
+    try:
+        if status.split()[1] != "200":
+            return ""
+        return _get(s, "page-a.test:%d" % pages.port)
+    finally:
+        s.close()
+
+
+class _Roads:
+    """What the lab knows of a proxy and what the core puts on the wire for it, as a test of the form of the road sets them."""
+
+    def __init__(self):
+        self.declared = []
+
+    def say(self, proxy, lab, wire, port_80="accepted"):
+        """``lab``: ``"address"`` when the lab answers the exit echoes of ``proxy``, ``"name"`` when it answers none. ``wire``: ``"address"``
+        for the road the core declares for a proxy whose echoes answered (``name`` and ``address`` ``accepted``), ``"name"`` for one it could not measure
+        (``name`` and ``address`` ``unmeasured``); ``port_80`` is the third form of the road (``accepted``: the engine tunnels a plain-text page, anything
+        else: it sends the absolute form). The REAL ``context_proxy_command`` of the core builds it, and the spy of the lab records it."""
+        import dataclasses
+
+        from _lab_egress import an_exit
+        from invisible_core import _udp_exit
+        from invisible_core._exit import ACCEPTED, UNMEASURED, Forms
+
+        if lab == "address":
+            declare_exit(proxy.server, EXIT)
+            self.declared.append(proxy.server)
+        exit = dataclasses.replace(an_exit(), forms=Forms(ACCEPTED, ACCEPTED, port_80) if wire == "address" else Forms(UNMEASURED, UNMEASURED, port_80))
+        _udp_exit.context_proxy_command(proxy.proxy, exit)
+
+    def address(self, proxy):
+        """The road that tunnels, by address."""
+        self.say(proxy, "address", "address")
+
+    def name(self, proxy):
+        """The road that tunnels, by name: not measured, the engine names the origin after its own lookup of it."""
+        self.say(proxy, "name", "name")
+
+    def absolute(self, proxy, port_80="refused", lab="name"):
+        """A road that does not accept the CONNECT to port 80 (``refused``, ``unmeasured``): the engine sends the absolute form."""
+        self.say(proxy, lab, lab, port_80)
+
+
+@pytest.fixture
+def road_of():
+    roads = _Roads()
+    yield roads
+    for server in roads.declared:
+        forget_exit(server)
+
+
+def _say(problems, *words):
+    return [w for w in words if any(w in p for p in problems)]
+
+
+def test_a_page_that_went_through_the_proxy_by_address_has_no_problem(doh, pages, road_of):
+    with HttpProxy("http1", doh) as proxy:
+        road_of.address(proxy)
+        text = _through_the_proxy(proxy, pages)
+        assert "HOST=page-a.test:%d" % pages.port in text
+        assert page_road_problems(proxy, doh, "page-a.test", pages.port, text) == [], road_evidence(proxy, doh)
+
+
+def test_a_page_fetched_without_the_proxy_is_red_on_the_address_and_on_the_name(doh, pages, road_of):
+    """The defect the e2e guards: the browser went around the proxy. The page loads, and the proxy and the DoH never heard of it."""
+    with HttpProxy("http1", doh) as proxy:
+        road_of.address(proxy)
+        direct = socket.create_connection(("127.0.0.1", pages.port), timeout=10)
+        try:
+            text = _get(direct, "page-a.test:%d" % pages.port)
+        finally:
+            direct.close()
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, text)
+        assert "HOST=page-a.test:%d" % pages.port in text
+        assert _say(problems, "not reached by address through the proxy", "not asked to the DoH through this proxy",
+                    "no DoH CONNECT") == ["not reached by address through the proxy", "not asked to the DoH through this proxy",
+                                          "no DoH CONNECT"], problems
+        assert not _say(problems, "did not load", "NAME reached"), problems
+
+
+def test_a_page_that_did_not_load_is_red(doh, pages, road_of):
+    with HttpProxy("http1", doh) as proxy:
+        road_of.address(proxy)
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, "")
+        assert _say(problems, "did not load through the proxy") == ["did not load through the proxy"]
+
+
+def test_a_name_asked_to_the_doh_by_another_road_is_red(doh, pages, road_of):
+    """The proxy carried the page but the name was asked through another proxy: not this proxy's road."""
+    with HttpProxy("http1", doh) as proxy, HttpProxy("http2", doh) as other:
+        road_of.address(proxy)
+        _ask_doh(other, "page-a.test")
+        s, status, _h = _connect_raw(proxy, "127.0.0.1:%d" % pages.port)
+        text = _get(s, "page-a.test:%d" % pages.port)
+        s.close()
+        assert status.split()[1] == "200"
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, text)
+        assert _say(problems, "not asked to the DoH through this proxy", "no DoH CONNECT") == [
+            "not asked to the DoH through this proxy", "no DoH CONNECT"], problems
+
+
+@pytest.mark.parametrize("form", ["connect", "get"])
+def test_the_name_reaching_the_proxy_is_red_even_when_the_address_road_was_taken_too(doh, pages, form, road_of):
+    """The browser that took the right road and also handed the NAME to the proxy (a CONNECT page-a.test:port, or an
+    absolute-URI GET) is red on that alone: the proxy is not the one that resolves."""
+    with HttpProxy("http1", doh) as proxy:
+        road_of.address(proxy)
+        text = _through_the_proxy(proxy, pages)
+        if form == "connect":
+            s, _status, _h = _connect_raw(proxy, "page-a.test:%d" % pages.port)
+            s.close()
+        else:
+            conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
+            conn.request("GET", "http://page-a.test:%d/" % pages.port, headers={"Host": "page-a.test:%d" % pages.port})
+            assert conn.getresponse().status == 200
+            conn.close()
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, text)
+        assert len(problems) == 1 and "the NAME reached the proxy instead of the DoH answer" in problems[0], problems
+
+
+def test_a_page_asked_by_name_in_an_absolute_get_is_red(doh, pages, road_of):
+    """What a proxy that resolves the name serves: the page loads, and the proxy was never asked for the address or the DoH."""
+    with HttpProxy("http1", doh) as proxy:
+        road_of.address(proxy)
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
+        conn.request("GET", "http://page-a.test:%d/" % pages.port, headers={"Host": "page-a.test:%d" % pages.port})
+        response = conn.getresponse()
+        text = response.read().decode()
+        conn.close()
+        assert response.status == 200
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, text)
+        assert _say(problems, "NAME reached", "not reached by address", "not asked to the DoH", "no DoH CONNECT") == [
+            "NAME reached", "not reached by address", "not asked to the DoH", "no DoH CONNECT"], problems
+        assert not _say(problems, "did not load"), problems
+
+
+def test_with_credentials_the_right_ones_have_no_problem(doh, pages, road_of):
+    with HttpProxy("http1", doh, user=USER, password=PASSWORD) as proxy:
+        road_of.address(proxy)
+        text = _through_the_proxy(proxy, pages, basic(USER, PASSWORD))
+        assert page_road_problems(proxy, doh, "page-a.test", pages.port, text) == [], road_evidence(proxy, doh)
+
+
+@pytest.mark.parametrize("authorization", [None, basic(USER, "not-it")])
+def test_with_credentials_a_client_that_offers_none_or_wrong_ones_is_red(doh, pages, authorization, road_of):
+    """407 on the DoH and on the page: nothing loads, no CONNECT is accepted, and the configured credentials were never offered."""
+    with HttpProxy("http1", doh, user=USER, password=PASSWORD) as proxy:
+        road_of.address(proxy)
+        text = _through_the_proxy(proxy, pages, authorization)
+        assert text == ""
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, text)
+        assert _say(problems, "did not load", "not reached by address", "not accepted with the configured credentials",
+                    "never offered") == ["did not load", "not reached by address", "not accepted with the configured credentials",
+                                         "never offered"], problems
+
+
+def test_the_credentials_offered_only_on_the_doh_are_red_on_the_page(doh, pages, road_of):
+    """The configured credentials reached the proxy, but the CONNECT to the page was not accepted with them."""
+    with HttpProxy("http1", doh, user=USER, password=PASSWORD) as proxy:
+        road_of.address(proxy)
+        assert _ask_doh(proxy, "page-a.test", basic(USER, PASSWORD))
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, "")
+        assert _say(problems, "not accepted with the configured credentials", "never offered") == [
+            "not accepted with the configured credentials"], problems
+
+
+# --- the road that is not measured: the engine names the destination, after the DoH answered it -----------------------------
+# The lab answers the exit echoes of a proxy only when the proxy declared its exit. A proxy that declared none is a road the core could
+# not measure (every form `unmeasured`): there the engine names the origin in the CONNECT, as a retail Firefox does, once its own lookup of
+# the name through the proxy has finished.
+
+def _by_name_through_the_proxy(proxy, pages, authorization=None, *, answered_first=True):
+    """The browser on a road that is not measured: the name to the DoH through the proxy and CONNECT to the NAME, in that order (or in the other)."""
+    if answered_first:
+        _ask_doh(proxy, "page-a.test", authorization)
+    s, status, _h = _connect_raw(proxy, "page-a.test:%d" % pages.port, authorization)
+    try:
+        text = _get(s, "page-a.test:%d" % pages.port) if status.split()[1] == "200" else ""
+    finally:
+        s.close()
+    if not answered_first:
+        _ask_doh(proxy, "page-a.test", authorization)
+    return text
+
+
+def test_a_page_named_to_the_proxy_after_the_doh_answered_on_a_road_that_is_not_measured_has_no_problem(doh, pages, road_of):
+    with HttpProxy("http1", doh) as proxy:
+        road_of.name(proxy)
+        text = _by_name_through_the_proxy(proxy, pages)
+        assert "HOST=page-a.test:%d" % pages.port in text
+        assert page_road_problems(proxy, doh, "page-a.test", pages.port, text) == [], road_evidence(proxy, doh)
+
+
+def test_a_page_named_to_the_proxy_before_the_doh_answered_is_red_on_the_order_alone(doh, pages, road_of):
+    with HttpProxy("http1", doh) as proxy:
+        road_of.name(proxy)
+        text = _by_name_through_the_proxy(proxy, pages, answered_first=False)
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, text)
+        assert len(problems) == 1 and "before the DoH answered it through this proxy" in problems[0], problems
+
+
+def test_a_page_reached_by_address_on_a_road_that_is_not_measured_is_red(doh, pages, road_of):
+    """The road gives the name to the engine; the CONNECT to the address of the page is what a road that accepts addresses carries."""
+    with HttpProxy("http1", doh) as proxy:
+        road_of.name(proxy)
+        text = _through_the_proxy(proxy, pages)
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, text)
+        assert _say(problems, "not reached by name", "reached by address through the proxy on a road that is not measured") == [
+            "not reached by name", "reached by address through the proxy on a road that is not measured"], problems
+
+
+# --- the road that is not a tunnel: the GET in absolute form that names the page ---------------------------------------------------------
+# Where the road the core put on the wire for the proxy does not say `forms.port_80` `accepted`, the engine sends the plain-text page as a GET in the absolute form of
+# Mozilla and the proxy resolves the name (the zone of the FakeDoh): the check requires no CONNECT that names the page and no DoH question outside the proxy.
+
+def _in_absolute_form(proxy, pages, authorization=None):
+    """What the browser does on the road that is not a tunnel: ``GET http://page-a.test:port/`` to the proxy. The body of the answer, "" for a 407."""
+    conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=10)
+    headers = {"Host": "page-a.test:%d" % pages.port}
+    if authorization:
+        headers["Proxy-Authorization"] = authorization
+    try:
+        conn.request("GET", "http://page-a.test:%d/" % pages.port, headers=headers)
+        response = conn.getresponse()
+        body = response.read().decode()
+        return body if response.status == 200 else ""
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("port_80,lab", [("refused", "name"), ("unmeasured", "name"), ("refused", "address"), ("unmeasured", "address")])
+def test_a_page_got_by_the_get_in_absolute_form_on_a_road_that_does_not_accept_port_80_has_no_problem(doh, pages, road_of, port_80, lab):
+    with HttpProxy("http1", doh) as proxy:
+        road_of.absolute(proxy, port_80, lab)
+        text = _in_absolute_form(proxy, pages)
+        assert "HOST=page-a.test:%d" % pages.port in text
+        assert page_road_problems(proxy, doh, "page-a.test", pages.port, text) == [], road_evidence(proxy, doh)
+        assert page_road_problems(proxy, doh, "page-a.test", pages.port, text, road="absolute") == []
+
+
+def test_a_road_with_no_declaration_at_all_is_the_absolute_form_too(doh, pages):
+    """No road on the wire: the engine has no flag to tunnel with (``tunnelFlagFor``), so the page is judged as a GET in absolute form."""
+    with HttpProxy("http1", doh) as proxy:
+        text = _in_absolute_form(proxy, pages)
+        assert page_road_problems(proxy, doh, "page-a.test", pages.port, text) == []
+
+
+def test_a_page_tunnelled_on_a_road_that_does_not_accept_port_80_is_red(doh, pages, road_of):
+    """The engine that ignores the form the core declared (the old contract: every request a tunnel): the page loads, and it is no absolute-form GET."""
+    with HttpProxy("http1", doh) as proxy:
+        road_of.absolute(proxy, "refused")
+        text = _by_name_through_the_proxy(proxy, pages)
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, text)
+        assert _say(problems, "not reached by an absolute-form GET", "tunnelled on a road whose forms.port_80") == [
+            "not reached by an absolute-form GET", "tunnelled on a road whose forms.port_80"], problems
+        assert any("declared: refused" in p for p in problems), problems
+        assert not _say(problems, "did not load"), problems
+
+
+def test_a_page_asked_by_name_in_an_absolute_get_is_red_on_a_road_that_tunnels(doh, pages, road_of):
+    """The mirror: the core declared ``forms.port_80`` ``accepted`` and the engine sent the absolute form anyway."""
+    with HttpProxy("http1", doh) as proxy:
+        road_of.name(proxy)
+        text = _in_absolute_form(proxy, pages)
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, text)
+        assert _say(problems, "NAME reached the proxy as the host of a GET", "not reached by name", "not asked to the DoH", "no DoH CONNECT") == [
+            "NAME reached the proxy as the host of a GET", "not reached by name", "not asked to the DoH", "no DoH CONNECT"], problems
+
+
+def test_a_name_asked_to_the_doh_without_the_proxy_is_red_on_the_absolute_road_and_a_name_not_asked_at_all_is_not(doh, pages, road_of):
+    """The check asks for no DoH question on this road, so none is missing; one that reached the FakeDoh direct, outside the proxy, is a leak of the road."""
+    with HttpProxy("http1", doh) as proxy:
+        road_of.absolute(proxy)
+        text = _in_absolute_form(proxy, pages)
+        assert doh.queries_for("page-a.test") == [] and page_road_problems(proxy, doh, "page-a.test", pages.port, text) == []
+        direct = socket.create_connection(("127.0.0.1", doh.port), timeout=10)
+        assert _post_the_query(direct, "page-a.test")
+        assert page_road_problems(proxy, doh, "page-a.test", pages.port, text) == ["the name was asked to the DoH without the proxy"]
+
+
+def test_a_page_that_did_not_load_on_the_absolute_road_is_red(doh, pages, road_of):
+    with HttpProxy("http1", doh) as proxy:
+        road_of.absolute(proxy)
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, "")
+        assert _say(problems, "did not load through the proxy", "not reached by an absolute-form GET") == [
+            "did not load through the proxy", "not reached by an absolute-form GET"], problems
+
+
+def test_the_road_the_test_names_is_the_road_the_core_put_on_the_wire_or_the_page_is_not_judged(doh, pages, road_of):
+    """``road=`` is what the lab must have produced: another one on the wire is the one problem, said in the words of the road, and nothing else is judged."""
+    with HttpProxy("http1", doh) as proxy:
+        road_of.absolute(proxy, "unmeasured")
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, "", road="tunnel")
+        assert len(problems) == 1 and "is absolute on the wire" in problems[0] and "'unmeasured'" in problems[0] and "the test says tunnel" in problems[0], problems
+    with HttpProxy("http1", doh) as proxy:
+        road_of.address(proxy)
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, "", road="absolute")
+        assert len(problems) == 1 and "is tunnel on the wire" in problems[0] and "'accepted'" in problems[0], problems
+
+
+def test_with_credentials_a_407_followed_by_the_get_with_them_has_no_problem_on_the_absolute_road(doh, pages, road_of):
+    """The round of a retail Firefox: the first GET goes without credentials and is answered 407, the second carries them. Only the accepted GET is judged."""
+    with HttpProxy("http1", doh, user=USER, password=PASSWORD) as proxy:
+        road_of.absolute(proxy)
+        assert _in_absolute_form(proxy, pages) == ""
+        text = _in_absolute_form(proxy, pages, basic(USER, PASSWORD))
+        assert "HOST=page-a.test:%d" % pages.port in text
+        assert [s.status for s in proxy.seen] == [407, 200]
+        assert page_road_problems(proxy, doh, "page-a.test", pages.port, text) == [], road_evidence(proxy, doh)
+
+
+@pytest.mark.parametrize("authorization", [None, basic(USER, "not-it")])
+def test_with_credentials_a_get_that_offers_none_or_wrong_ones_is_red_on_the_absolute_road(doh, pages, road_of, authorization):
+    with HttpProxy("http1", doh, user=USER, password=PASSWORD) as proxy:
+        road_of.absolute(proxy)
+        text = _in_absolute_form(proxy, pages, authorization)
+        assert text == ""
+        problems = page_road_problems(proxy, doh, "page-a.test", pages.port, text)
+        assert _say(problems, "did not load", "not reached by an absolute-form GET", "GET to the page was not accepted with the configured credentials",
+                    "never offered") == ["did not load", "not reached by an absolute-form GET", "GET to the page was not accepted with the configured credentials",
+                                         "never offered"], problems
+
+
+def test_a_get_accepted_with_other_credentials_than_the_configured_ones_is_red_on_the_absolute_road(doh, pages, road_of):
+    """An accepted GET must carry the configured credentials: one accepted without them (a proxy that did not ask) is not the proxy of the test."""
+    with HttpProxy("http1", doh) as proxy:
+        road_of.absolute(proxy)
+        text = _in_absolute_form(proxy, pages)
+    other = HttpProxy("http1", doh, user=USER, password=PASSWORD)
+    try:
+        other.seen.extend(proxy.seen)         # what an unauthenticated proxy accepted, shown to the judge of the authenticated one
+        road_of.absolute(other)
+        problems = page_road_problems(other, doh, "page-a.test", pages.port, text)
+        assert _say(problems, "GET to the page was not accepted with the configured credentials", "never offered") == [
+            "GET to the page was not accepted with the configured credentials", "never offered"], problems
+    finally:
+        other.close()
+
+
+def test_a_proxy_that_does_not_tunnel_port_80_refuses_every_connect_to_it_and_carries_every_other_port(doh, pages):
+    """``tunnels_port_80=False``: the 403 of a proxy that allows the CONNECT only to 443, recorded in ``seen``; the DoH and the pages are not on port 80 and are served."""
+    with HttpProxy("http1", doh, tunnels_port_80=False) as proxy:
+        for target in ("127.0.0.1:80", "page-a.test:80", "198.51.100.1:80"):
+            s, status, _h = _connect_raw(proxy, target)
+            s.close()
+            assert status.split()[1] == "403", (target, status)
+        s, status, _h = _connect_raw(proxy, "127.0.0.1:%d" % pages.port)
+        s.close()
+        assert status.split()[1] == "200"
+        assert [(x.method, x.host, x.port, x.status) for x in proxy.seen] == [
+            ("CONNECT", "127.0.0.1", 80, 403), ("CONNECT", "page-a.test", 80, 403), ("CONNECT", "198.51.100.1", 80, 403), ("CONNECT", "127.0.0.1", pages.port, 200)]
+        assert _ask_doh(proxy, "page-a.test")
+
+
+def test_the_lab_saying_name_while_the_road_on_the_wire_says_address_is_a_problem_that_names_both(doh, road_of):
+    with HttpProxy("http1", doh) as proxy:
+        road_of.say(proxy, "name", "address")
+        problems = declared_forms_problems(proxy)
+        assert len(problems) == 1 and "by name" in problems[0] and "'address': 'accepted'" in problems[0], problems
+
+
+class _Double:
+    """What ``road_form_problems`` reads of a proxy of the lab: its server, its name, its endpoint, and the CONNECTs it recorded (with the event of each)."""
+
+    name = "double"
+    server = "http://127.0.0.1:61998"
+    proxy = {"server": server}
+
+    def __init__(self, *targets):
+        self.connects = list(targets)
+        self.connect_events = [(n, host, port) for n, (host, port) in enumerate(targets)]
+
+
+def _echo_host():
+    from urllib.parse import urlsplit
+
+    from _lab_egress import echo_tables
+
+    return next(urlsplit(urls[0]).hostname for urls in echo_tables()[0].values())
+
+
+@pytest.fixture
+def road_that_accepts_addresses(monkeypatch):
+    """The lab says the road of ``_Double`` accepts addresses (it declared an exit) and the core put the same on the wire."""
+    import _udp_line
+
+    declare_exit(_Double.server, EXIT)
+    monkeypatch.setitem(_udp_line.DECLARED_ROADS, ("127.0.0.1", 61998), [{"forms": {"address": "accepted"}, "exit": {"v4": EXIT}}])
+    yield
+    forget_exit(_Double.server)
+
+
+def test_the_connect_of_the_question_of_the_exit_is_not_a_name_on_the_road_of_the_site(doh, road_that_accepts_addresses):
+    """The measurement of the exit asks the echoes of the core THROUGH the proxy, by name too: that CONNECT is the lab's and no form of the road of a site, so a road that accepts
+    addresses does not read it as a NAME nor as a CONNECT besides the DoH; a CONNECT to a name of a site on the same road is still red."""
+    from _lab_echo import is_destination
+
+    host = _echo_host()
+    assert is_destination(host, 443) and not is_destination("page-a.test", 443)
+    assert road_form_problems(_Double((host, 443), (host, 80)), doh) == []
+    problems = road_form_problems(_Double((host, 443), ("page-a.test", 443)), doh)
+    assert any("was sent a NAME in a CONNECT on a road that accepts addresses: ['page-a.test']" in p for p in problems), problems
+    assert not any(host in p for p in problems), problems
+
+
+def test_a_connect_to_the_echo_on_a_port_that_is_not_the_echoes_is_still_a_name_on_the_road_of_the_site(doh, road_that_accepts_addresses):
+    host = _echo_host()
+    problems = road_form_problems(_Double((host, 8443)), doh)
+    assert any("a NAME in a CONNECT" in p and host in p for p in problems), problems
+
+
+def test_the_connect_of_the_question_of_the_exit_is_not_a_connect_besides_the_doh_when_no_road_was_declared(doh):
+    """With no road declared the double must have carried nothing but the DoH: the question of the exit (the proxy of a launch is measured before any road) is the lab's."""
+    host = _echo_host()
+    assert declared_forms_problems(_Double((host, 443))) == []
+    problems = declared_forms_problems(_Double((host, 443), ("page-a.test", 443)))
+    assert len(problems) == 1 and "page-a.test" in problems[0] and host not in problems[0], problems

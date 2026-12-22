@@ -1,7 +1,6 @@
 """The host network a page sees is the one the session DECLARES, not the one of the machine (red until it is declared).
 
-Design: ``invisible_WebRTC/notes/declared-interfaces-design.md`` and ``declared-interfaces-proofs.md`` (the private study
-repository). Behind a
+Behind a
 proxy the engine must not read the host's interfaces: the core declares one adapter in ``STEALTHFOX_WEBRTC_NETWORK``,
 ``v4=<private address>;v6=<0|1>`` (two fields: the IPv6 address of the machine is observed by the engine from the exit, with STUN
 from the servers of the session's list, and is not carried by the declaration), and the engine answers the reads of the host (the interface list,
@@ -10,9 +9,10 @@ then sees what retail Firefox on Windows shows on a machine with that adapter, w
 
   * no IPv6: ONE host name (udp + tcp), ranked 127 (the only address);
   * IPv6: TWO host names, the IPv6 one ranked 127 above the IPv4 one at 126 (``nrinterfaceprioritizer.cpp:82-85``);
-  * the host ports are those of a Windows machine, chosen by our code: 49152-65535, a consecutive pair per connection
-    (IPv4 N, IPv6 N+1), drawn at random by our code for each connection (not by the kernel, not from the seed: two visits
-    with the same seed must not share ports), the same distribution on every host;
+  * the host ports are those of a Windows machine, chosen by our code: 49152-65535, a pair per connection (IPv4 N, IPv6 N+1,
+    consecutive unless a port in between is taken by another socket, which the engine skips as the system's allocator does),
+    drawn at random by our code for each connection (not by the kernel, not from the seed: two visits with the same seed must
+    not share ports), the same distribution on every host;
   * two connections on one page connect to each other in the time retail takes.
 
 Reference shape (retail 159, measured 2026-11-11, ``captures/retail/firefox-159.0-win/direct-dualstack-stun-candidates``):
@@ -36,11 +36,13 @@ import pytest
 from _e2e_verdicts import MDNS_RETRY_MS, opened_at_the_retry_problem
 from _evidence_with_files import FailureEvidenceWithFiles, probe_machine, tee_browser_output
 from _mdns_listener import MdnsListener
+from _udp_port_probe import _free_port_between
 from test_webrtc_realness import _e2e_binary, _launch, _launch_behind, candidates, decode_priority, host_candidates, is_mdns  # noqa: F401
 
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("the_udp_line")]
-# The two tests that read a consecutive pair of ports (N, N+1) carry `wall_clock`: the e2e run gives them the machine alone, after the parallel tests,
-# so that another worker's browser or test server cannot take port N+1 between the engine's draw and the bind (tests/test_the_consecutive_port_tests_run_serially.py).
+# The two tests that read a pair of ports (N, N+1) carry `wall_clock`: the e2e run gives them the machine alone, after the parallel tests,
+# so that another worker's browser or test server seldom takes port N+1 between the engine's draw and the bind; when one does, the pair is judged by
+# the probe below (tests/test_the_consecutive_port_tests_run_serially.py).
 
 NETWORK_ENV = "STEALTHFOX_WEBRTC_NETWORK"
 # retail 159 on Windows. The interface rank is the position in the prioritizer's sort, starting at 127
@@ -51,7 +53,9 @@ UDP_127, UDP_126, TCP_127, TCP_126 = 2122252543, 2122187007, 2105524479, 2105458
 V4_ONLY = "v4=192.168.31.7;v6=0"
 DUAL = "v4=192.168.31.7;v6=1"
 
-_GATHER_JS = r"""async () => {
+# ``keepOpen`` (optional, false for the callers that pass nothing): the connection stays open and is held by the page until ``_CLOSE_HELD_JS``, so that a
+# second gathering on the same page happens while the first connection's sockets are still bound.
+_GATHER_JS = r"""async (keepOpen) => {
   const pc = new RTCPeerConnection({iceServers: []});
   pc.createDataChannel('');
   const cands = [];
@@ -65,8 +69,13 @@ _GATHER_JS = r"""async () => {
     pc.addEventListener('icegatheringstatechange', done);
     done();
   });
-  try { pc.close(); } catch (e) {}
+  if (keepOpen) { (window.__heldConnections = window.__heldConnections || []).push(pc); }
+  else { try { pc.close(); } catch (e) {} }
   return cands;
+}"""
+_CLOSE_HELD_JS = r"""() => {
+  for (const pc of (window.__heldConnections || [])) { try { pc.close(); } catch (e) {} }
+  window.__heldConnections = [];
 }"""
 
 # Two connections on one page, connected to each other in script (the loopback test many demos use).
@@ -254,6 +263,21 @@ def _udp_ports_by_rank(hosts):
     return {decode_priority(c["priority"])["iface_pref"]: c["port"] for c in hosts if c["proto"] == "UDP"}
 
 
+def _gather_and_probe(page, keep_open=False):
+    """One connection's gathering, and, at once and while the browser is up, the probe of the ports between its IPv4 port (rank 126, bound first) and its IPv6
+    port (rank 127). Returns ``(ports by rank, the free port between them or None)``."""
+    hosts = host_candidates(candidates(page.evaluate(_GATHER_JS, keep_open)))
+    by_rank = _udp_ports_by_rank(hosts)
+    if 126 in by_rank and 127 in by_rank:
+        return by_rank, _free_port_between(by_rank[126], by_rank[127])
+    return by_rank, None
+
+
+def _not_consecutive(v4, v6, free_between):
+    return ("IPv4 port %d, IPv6 port %d: the port %d between them was free when the test probed it. Either the engine skipped a free port, or the socket "
+            "that held it closed between the engine's bind and the test's probe." % (v4, v6, free_between))
+
+
 def test_without_a_declared_ipv6_the_page_sees_one_host_name(local_https_page, socks5_tcp_only, monkeypatch):
     """One adapter, no IPv6: a udp and a tcp host candidate on ONE mDNS name, ranked 127 as the only address.
 
@@ -279,12 +303,27 @@ def test_a_declared_ipv6_gives_two_host_names_ranked_127_and_126(local_https_pag
 def test_the_host_ports_are_those_of_a_windows_machine(local_https_page, dual_stack_gateway, monkeypatch):
     """Retail on Windows (6 of 6 runs, ``captures/retail/firefox-159.0-win/direct-dualstack-srflx-ports``): the UDP host
     ports are in the dynamic range 49152-65535 and, on one connection, the IPv4 port and the IPv6 port are consecutive
-    (N, N+1). A page reads them. Linux hands out 32768-60999 at random, so on a Linux host this is red today."""
-    hosts = _host_shape(DUAL, dual_stack_gateway, local_https_page, monkeypatch)
-    by_rank = _udp_ports_by_rank(hosts)
+    (N, N+1). A page reads them. Linux hands out 32768-60999 at random, so on a Linux host this is red today.
+
+    Consecutive unless a port in between is taken. Two sockets cannot hold one port, and the system's allocator gives the next free port when N+1 is held
+    (a bind on a held port fails with EADDRINUSE / WSAEADDRINUSE, on a reserved one with EACCES / WSAEACCES); the engine does the same: it binds the IPv4
+    port, then tries the next port until a bind succeeds (``nr_stealth_network.h:119-159`` ``StealthHostPorts``, ``nr_stealth_network.cpp:342-362``
+    ``nr_socket_local_create``, which skips a port on ``R_ALREADY``; ``nr_socket_prsock.cpp:571,633-635`` ``StealthBindAddress`` binds the wildcard address of the
+    family and aborts with ``R_ALREADY`` when the port is not available; ``nr_stealth_network.cpp:396-398`` ``StealthBindPortNotAvailable``). So the pair is
+    consecutive, or every port the engine passed on the way from the IPv4 port to the IPv6 port is held now: the probe runs in the session's script, at once after
+    the gathering and while the browser is up (``_free_port_between``), and the verdict is red when it finds a free port in between.
+
+    What stays is a race with two directions, because the probe sees a port after the engine's bind, not at it. A socket that held a port in between at the
+    engine's bind and left it before the probe makes a skip that was right look like a skip of a free port (a false red; the message names this explanation and
+    the real one, a skip of a free port). A socket that took the port after the engine's bind, from a skip that was wrong, and still holds it at the probe
+    makes the wrong skip look right (a false green). In the serial pass (``wall_clock``) the machine is the test's alone and the sockets that last the whole
+    launch (the lab's servers, the browser's own) do not race: both directions need a socket that opens or closes on exactly the one port in between, inside the
+    milliseconds between the bind and the probe, so both are rare."""
+    by_rank, free_between = _session(DUAL, dual_stack_gateway, local_https_page, monkeypatch, 42, _gather_and_probe)
     assert sorted(by_rank) == [126, 127], by_rank
     assert all(49152 <= port <= 65535 for port in by_rank.values()), by_rank
-    assert by_rank[127] == by_rank[126] + 1, "IPv4 port %d, IPv6 port %d" % (by_rank[126], by_rank[127])
+    v4, v6 = by_rank[126], by_rank[127]
+    assert v6 == v4 + 1 or free_between is None, _not_consecutive(v4, v6, free_between)
 
 
 def test_the_host_port_is_in_the_windows_range_without_ipv6_too(local_https_page, socks5_tcp_only, monkeypatch):
@@ -296,24 +335,35 @@ def test_the_host_port_is_in_the_windows_range_without_ipv6_too(local_https_page
 
 
 def _ports_of_two_connections(declaration, socks, page_url, monkeypatch, seed):
+    """The ports and the probe of two connections on one page; the first stays open while the second gathers."""
     def script(page):
-        first = host_candidates(candidates(page.evaluate(_GATHER_JS)))
-        second = host_candidates(candidates(page.evaluate(_GATHER_JS)))
-        return first, second
+        try:
+            return [_gather_and_probe(page, keep_open=True) for _ in range(2)]
+        finally:
+            page.evaluate(_CLOSE_HELD_JS)
 
-    first, second = _session(declaration, socks, page_url, monkeypatch, seed, script)
-    return (sorted(c["port"] for c in first if c["proto"] == "UDP"),
-            sorted(c["port"] for c in second if c["proto"] == "UDP"))
+    return _session(declaration, socks, page_url, monkeypatch, seed, script)
 
 
 @pytest.mark.wall_clock
 def test_two_connections_on_one_page_get_their_own_port_pair(local_https_page, dual_stack_gateway, monkeypatch):
     """Retail (``captures/retail/firefox-159.0-win/two-pc-port-sequence``, 6 of 6): each connection gets its own pair,
-    consecutive (N, N+1) in the range, and the second pair is unrelated to the first (not increasing)."""
+    consecutive (N, N+1) in the range, and the second pair is unrelated to the first (not increasing).
+
+    Here: each connection has an IPv4 port (rank 126) and an IPv6 port (rank 127) in 49152-65535; the two connections share no port; and each pair is
+    consecutive unless every port the engine passed between its two ports is held (the rule, the engine's code and the probe are those of
+    ``test_the_host_ports_are_those_of_a_windows_machine``; the engine draws the two ports in order, IPv4 first, ``nr_stealth_network.h:137-155``).
+    The first connection stays open while the second gathers, so the ports of the two differ because two open sockets cannot hold one port (with the first
+    closed the second could draw the same ports by chance, about 3 in 16384); the connections are closed at the end of the script. The race that stays, in
+    both directions, is described in the docstring of the first test."""
     first, second = _ports_of_two_connections(DUAL, dual_stack_gateway, local_https_page, monkeypatch, 42)
-    for pair in (first, second):
-        assert len(pair) == 2 and pair[1] == pair[0] + 1 and 49152 <= pair[0] and pair[1] <= 65535, (first, second)
-    assert first != second, (first, second)
+    for by_rank, _free in (first, second):
+        assert sorted(by_rank) == [126, 127], (first, second)
+        assert all(49152 <= port <= 65535 for port in by_rank.values()), (first, second)
+    assert not set(first[0].values()) & set(second[0].values()), (first, second)
+    for by_rank, free_between in (first, second):
+        v4, v6 = by_rank[126], by_rank[127]
+        assert v6 == v4 + 1 or free_between is None, _not_consecutive(v4, v6, free_between)
 
 
 def test_two_connections_on_one_page_connect_in_the_time_of_retail(local_https_page, socks5_tcp_only, monkeypatch, capsys):

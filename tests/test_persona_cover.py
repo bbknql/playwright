@@ -34,6 +34,12 @@ def pool_renderers():
     return {entry["prefs"]["zoom.stealth.webgl.renderer"] for entry in _gpu_pool()}
 
 
+def table_scales():
+    """The display scales of the core's table of screens (every row of every option): the scales a seed can declare."""
+    from invisible_core._fpforge.generate import TABLES
+    return {float(o.value["dpr"]) for options in TABLES["screens"].options.values() for o in options}
+
+
 @pytest.fixture(scope="module")
 def stored():
     return pc.load(STORED)
@@ -81,9 +87,13 @@ def test_candidate_reaches_every_renderer_and_every_dpr_with_the_fewest_seeds(st
     for dim in pc.CANDIDATE_DIMENSIONS:
         hit = {stored["features"][str(s)][dim] for s in stored["candidate"]}
         assert hit == set(stored["dimensions"][dim]), "%s: candidate does not reach %s" % (dim, sorted(set(stored["dimensions"][dim]) - hit))
-    # one seed per renderer is the least a set can do: there are as many renderers as seeds, so no seed of the candidate is shared
-    assert len(stored["candidate"]) == len(stored["dimensions"]["webgl_renderer"]) == len(pool_renderers())
-    assert all(stored["dpr"][str(s)] in (1.0, 1.25, 1.5) for s in stored["candidate"])
+    # The least a set can do is the larger of the two counts: a seed holds one renderer and one scale, and the screen is drawn with no parent (the GPU does not choose it), so every
+    # renderer pairs with every scale the seeds reach and the larger count is reached. The scales are the ones of the core's table of screens, read from the core, never a list here.
+    scales, renderers, reached = table_scales(), len(stored["dimensions"]["webgl_renderer"]), len(stored["dimensions"]["dpr"])
+    assert renderers == len(pool_renderers())
+    assert reached <= len(scales), "the dpr dimension holds more values than the screens table has scales: %s" % sorted(scales)
+    assert len(stored["candidate"]) == max(renderers, reached)
+    assert all(stored["dpr"][str(s)] in scales for s in stored["candidate"])
 
 
 def test_every_seed_has_its_own_dpr_and_it_is_the_one_its_features_say(stored):
@@ -116,7 +126,9 @@ def test_a_stale_file_is_red_and_says_what_changed(stored, recomputed):
 def test_the_dimensions_are_those_of_the_whole_range_not_only_of_the_chosen_seeds(stored, recomputed):
     assert reachable_of(recomputed) == stored["dimensions"]
     sizes = {d: len(v) for d, v in stored["dimensions"].items()}
-    assert sizes["cores"] == 17 and sizes["webgl_renderer"] == len(pool_renderers()) and sizes["gfx_device"] == 20 and sizes["dark_theme"] == 2
+    assert sizes["cores"] == 13 and sizes["webgl_renderer"] == len(pool_renderers()) and sizes["gfx_device"] == 20
+    # What the core declares as a constant until it is measured (invisible_core #419) is a dimension of one value.
+    assert sizes["audio"] == sizes["codecs"] == sizes["dark_theme"] == 1
 
 
 def reachable_of(features):
@@ -213,7 +225,7 @@ def test_the_derived_prefs_of_the_core_in_use_are_functions_of_their_dimensions(
 def test_the_screen_size_in_device_pixels_is_the_formula_of_the_screen_panel():
     # The core declares the screen as the whole panel and the work area as the screen minus the taskbar
     # (invisible_core/_fpforge/profile.py:121-145). The prefs are compared with the core's own ScreenProfile, per seed.
-    from invisible_core._fpforge.profile import generate_profile
+    from invisible_core import generate_profile
 
     width, height = "zoom.stealth.screen.device_width", "zoom.stealth.screen.device_height"
     assert pc.DERIVED[width] == pc.DERIVED[height] == "screen_panel"

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import http.server
+import ipaddress
 import json
 import os
 import secrets
@@ -26,7 +27,8 @@ import ssl
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from unittest import mock
 
 import pytest
 
@@ -34,9 +36,13 @@ import _dualstack_cells as cells
 import _dualstack_proxies as dsp
 import _lab_pki
 import _retail_reference as retail
+from _lab_echoes import Echoes
 from _doh_servers import CONNECTIVITY_CHECK_NAME, CONNECTIVITY_CHECK_RDATA, DOH_BOOTSTRAP, DOH_HOST, QTYPE_HTTPS, FakeDoh
+from _lab_echo import NoRoute, route
+from _socks_servers import EXIT, declare_exit, declared_exit_of, echo_source_of, forget_exit
 from _servers import LocalServer
 from _session_end import EndingPlaywright
+from _tcp_nodelay import no_delay
 from _waits import wait_until
 
 ZONE = "dns-timing.test"
@@ -134,6 +140,28 @@ class _Hold:
         self.recorded = threading.Event()
 
 
+class _Field:
+    """The state of one arming of :meth:`LabProxy.answer_after`: the port, the two latencies, the rule of the burst, ``armed_at``, the ``time.perf_counter()`` of the arming (taken under the lock of the proxy, the
+    same lock under which a CONNECT takes its ``arrival`` and the arming it belongs to, so a CONNECT whose ``arrival`` is after ``armed_at`` belongs to this arming or a later one), and ``first_answer_at``, the
+    ``time.perf_counter()`` at which the proxy sent its first answer to a CONNECT of THIS arming (None before). A CONNECT is bound to the arming current at its arrival and its answer sets that arming's
+    ``first_answer_at`` only, so a late answer to a CONNECT of an earlier arming never closes the burst of a later one."""
+
+    def __init__(self, port: int, accept_s: float, refuse_s: float, refuse_until_first_answer: bool) -> None:
+        self.port, self.accept_s, self.refuse_s = port, accept_s, refuse_s
+        self.refuse_until_first_answer = refuse_until_first_answer
+        self.armed_at = time.perf_counter()
+        self.first_answer_at: Optional[float] = None
+
+
+def _route_key(host: str) -> str:
+    """The form a host is kept in by :meth:`LabProxy.serve_hosts`: a name in lower case with no final dot, an IP literal compressed with no brackets and no zone."""
+    text = host.strip().strip("[]").split("%", 1)[0].lower().rstrip(".")
+    try:
+        return ipaddress.ip_address(text).compressed
+    except ValueError:
+        return text
+
+
 class LabProxy(dsp.Proxy):
     """A proxy of the lab that counts the connections it accepted and can be told to refuse the next connections to one port (``arm``): HTTP 502 for the HTTP and HTTPS proxies, SOCKS5 reply 1
     (general failure) for the SOCKS5 one. Every other connection is served as the lab proxy serves it; the refusal is in the record (``outcome`` :data:`REFUSED`). Every record carries ``at``,
@@ -162,13 +190,82 @@ class LabProxy(dsp.Proxy):
         self._local = threading.local()
         self._next_id = 0
         self._open: Dict[int, Set[int]] = {}
-        #: The accept number of every connection (1, 2, ... in the order the accept loop took them), kept from the spawn of its thread to the start of ``_serve``.
+        #: The accept number of every connection (1, 2, ... in the order the accept loop took them), kept from its hand-over to a worker to the start of ``_serve``.
         self._accepted_as: Dict[Any, int] = {}
         self._accept_count = 0
         self._hold_cv = threading.Condition()
         self._hold: Optional[_Hold] = None
         #: The latest arming, kept after ``disarm_hold`` so that the count of its visit can still wait for the records of its pair.
         self._last_hold: Optional[_Hold] = None
+        #: The latest arming of ``answer_after`` (None: no latency, the default).
+        self._field: Optional[_Field] = None
+        #: The hosts :meth:`serve_hosts` ends at a server of the lab: ``{host: ((address, port) of the server, the destination port it serves)}``. Empty by default: no host is routed.
+        self._routes: Dict[str, Tuple[Tuple[str, int], int]] = {}
+        #: The last number given to a record once :meth:`number_records` was called (None: the records carry no ``seq``, the default).
+        self._record_seq: Optional[int] = None
+        self._record_seq_lock = threading.Lock()
+        #: The ``scheme://127.0.0.1:port`` this proxy declared its exit under (:meth:`declare_exit`), None while it has declared none.
+        self._declared_at: Optional[str] = None
+
+    def answer_after(self, port: int, accept_s: float, refuse_s: float, refuse_until_first_answer: bool = False) -> _Field:
+        """The latencies of a real proxy, for the CONNECTs to ``port`` that arrive from now on (SOCKS5: the reply follows the record). A CONNECT the proxy serves is answered ``accept_s`` after it arrived
+        and one it refuses (SOCKS5 reply 1) ``refuse_s`` after it arrived. With ``refuse_until_first_answer`` the proxy refuses every CONNECT to ``port`` that arrives before it has sent its first answer to a
+        CONNECT to ``port`` (an event, never a time window: the answer that opens the burst is the refusal of the first CONNECT, ``refuse_s`` after it); a CONNECT that arrives after it is served. Every record of
+        such a CONNECT carries ``arrival`` and ``answered`` (``time.perf_counter()``), and the returned object has ``first_answer_at``. No call, no change: the lab proxy answers at once."""
+        with self._guard:
+            self._field = _Field(port, accept_s, refuse_s, refuse_until_first_answer)
+            return self._field
+
+    @property
+    def server(self) -> str:
+        """The proxy as the core is given it: ``<scheme>://127.0.0.1:<port>`` (the proxy must be started)."""
+        return "%s://127.0.0.1:%d" % (self.config.kind, self.port)
+
+    def declare_exit(self, exit_ip: str = EXIT, exit_ip6: Optional[str] = None) -> None:
+        """This proxy leaves from ``exit_ip`` (and ``exit_ip6`` over IPv6, when it has that family too), as ``_socks_servers.declare_exit`` writes it for every proxy of the lab that relays CONNECTs: a row of the NAT of
+        the lab with a source address of its own. From then on a CONNECT (and a request of an HTTP proxy) to an echo of the core, on 443 or on 80, is carried to the echo of the lab (``_lab_echo``) from that source, which
+        answers this exit, after the rules this proxy applies to any destination (a proxy that takes names only still refuses the literal of an echo; a family its policy lacks is refused). A destination that is no echo
+        of the core, or an echo at another port, is what it was: refused as outside the lab, or a name the lab does not know. A host of :meth:`serve_hosts` is served as it asks. The proxy must be started. No call, no
+        exit: the question of the exit is refused as any other destination outside the lab."""
+        declare_exit(self.server, exit_ip, exit_ip6)
+        self._declared_at = self.server
+
+    #: As ``_socks_servers.Gateway.exit_when_closed``: the exit this proxy had declared when it was stopped.
+    exit_when_closed: Optional[str] = None
+
+    def stop(self) -> List[str]:
+        if self._declared_at is not None:
+            self.exit_when_closed = declared_exit_of(self._declared_at)
+            forget_exit(self._declared_at)
+            self._declared_at = None
+        return super().stop()
+
+    def serve_hosts(self, hosts: Iterable[str], at: Tuple[str, int], port: int) -> None:
+        """From now on a CONNECT (and a request of an HTTP proxy) to ``port`` of each of ``hosts``, names and IP literals, is served by dialling ``at`` (the address and port of a server of the lab, on loopback) in place of the host, and
+        is recorded as a request to the host. A literal is made a destination the proxy may serve (``networks``) and nothing else of its network is: a request to the literal at another port is refused (``refused_outside_lab``) and
+        never dialled; a name at another port is a name the lab does not know. A proxy that takes names only still refuses a literal before it dials (``names_only``). No call, no host routed."""
+        for host in hosts:
+            key = _route_key(host)
+            with self._guard:
+                self._routes[key] = (at, port)
+            if dsp.address_of(key) is not None:
+                self.networks = self.networks + (ipaddress.ip_network(key),)
+
+    def number_records(self) -> None:
+        """From now on every record carries ``seq``, a whole number that grows by one with each record and each :meth:`mark`, as ``_proxy_requests_beyond_stock`` reads the birth of a run. No call, no ``seq``."""
+        with self._record_seq_lock:
+            if self._record_seq is None:
+                self._record_seq = 0
+
+    def mark(self, name: str) -> None:
+        """Write the ``MARK`` record ``name`` (``{"command": "MARK", "mark": name, "seq": n}``) into the records: the records with a lower ``seq`` came before it. Needs :meth:`number_records`."""
+        self.log({"proxy": self.config.name, "command": "MARK", "mark": name, "seq": self._next_record_seq(), "at": time.perf_counter()})
+
+    def _next_record_seq(self) -> int:
+        with self._record_seq_lock:
+            assert self._record_seq is not None, "number_records() was not called: a record has no seq to be given"
+            self._record_seq += 1
+            return self._record_seq
 
     def hold_first_accepted(self, port: int, hold_s: float) -> None:
         """From now on, of the first two successful CONNECTs to ``port`` the one of the connection accepted FIRST is held ``hold_s`` seconds before its reply, and only when the second one has
@@ -184,12 +281,12 @@ class LabProxy(dsp.Proxy):
             self._hold = None
             self._hold_cv.notify_all()
 
-    def _spawn(self, target: Callable[..., None], *args: Any) -> threading.Thread:
+    def _hand_over(self, target: Callable[..., None], *args: Any) -> None:
         if target == self._serve:
             with self._guard:
                 self._accept_count += 1
                 self._accepted_as[args[0]] = self._accept_count
-        return super()._spawn(target, *args)
+        super()._hand_over(target, *args)
 
     def _hold_for(self, seconds: float) -> None:
         """The hold itself: the stimulus of the lab (a connection that is slow on purpose)."""
@@ -234,6 +331,20 @@ class LabProxy(dsp.Proxy):
             began = time.perf_counter()
             self._hold_for(seconds)
             self._local.record["held_ms"] = (time.perf_counter() - began) * 1000
+        field, arrival = getattr(self._local, "field", None), getattr(self._local, "arrival", None)
+        self._local.field = None
+        if command == "CONNECT" and field is not None:
+            self._answer_at_the_field_latency(field, arrival, dial.outcome == REFUSED)
+
+    def _answer_at_the_field_latency(self, field: _Field, arrival: float, refused: bool) -> None:
+        """Hold the reply of a CONNECT of the arming of ``answer_after`` until its latency has passed since it arrived; the first answer of the burst sets ``field.first_answer_at`` as it is sent."""
+        record = self._local.record
+        record["arrival"] = arrival
+        self._hold_for(max(0.0, (field.refuse_s if refused else field.accept_s) - (time.perf_counter() - arrival)))
+        with self._guard:
+            record["answered"] = time.perf_counter()
+            if field.first_answer_at is None:
+                field.first_answer_at = record["answered"]
 
     def wait_for_both_connects_recorded(self) -> bool:
         """Wait, at most :data:`HOLD_GUARD_S`, for the event that the records of both CONNECTs of the latest arming are written (the held one writes its record before its hold, but only after the second CONNECT has
@@ -254,6 +365,8 @@ class LabProxy(dsp.Proxy):
             return set(self._open.get(port, ()))
 
     def _record(self, command: str, outcome: str, **kwargs: Any) -> None:
+        if self._record_seq is not None:
+            kwargs["seq"] = self._next_record_seq()
         super()._record(command, outcome, at=time.perf_counter(), **kwargs)
 
     def _serve(self, conn: Any) -> None:
@@ -261,6 +374,7 @@ class LabProxy(dsp.Proxy):
             self.accepted += 1
             self._local.number = self._accepted_as.pop(conn, None)
         self._local.tunnels = []
+        self._local.field = None      # a worker serves many connections: what the last one left in the thread-local state is not this one's
         try:
             super()._serve(conn)
         finally:
@@ -270,20 +384,66 @@ class LabProxy(dsp.Proxy):
 
     def _dial(self, host: str, port: int, declared_name: bool = False) -> dsp.Dial:
         with self._guard:
-            refuse = self._refuse_port is not None and port == self._refuse_port and self._refuse_left > 0
-            if refuse:
+            field = self._field if self._field is not None and port == self._field.port else None
+            self._local.field, self._local.arrival = field, time.perf_counter()
+            # the burst of the field is decided at the arrival, under the lock that the first answer takes to set its moment
+            burst = field is not None and field.refuse_until_first_answer and field.first_answer_at is None
+            refuse = burst or (self._refuse_port is not None and port == self._refuse_port and self._refuse_left > 0)
+            if refuse and not burst:
                 self._refuse_left -= 1
                 if self._refuse_left == 0:
                     self._refuse_port = None
         if refuse:
             return dsp.Dial(dsp.KIND_LIT4 if dsp.address_of(host) else dsp.KIND_NAME, host, REFUSED)
-        dial = super()._dial(host, port, declared_name)
+        routed = self._routes.get(_route_key(host))
+        if routed is not None:
+            dial = self._dial_routed(host, port, declared_name, *routed)
+        else:
+            dial = self._dial_echo(host, port, declared_name) or super()._dial(host, port, declared_name)
         if dial.outcome == dsp.OK:
             with self._guard:
                 self._next_id += 1
                 self._open.setdefault(port, set()).add(self._next_id)
                 self._local.tunnels.append((port, self._next_id))
         return dial
+
+    def _dial_echo(self, host: str, port: int, declared_name: bool) -> Optional[dsp.Dial]:
+        """The Dial of the question of the exit (a destination of the echo of the core, ``_lab_echo.is_destination``) when this proxy declared its exit (:meth:`declare_exit`), None for any other request (the proxy
+        judges it as it always did). The destination is judged as a host of :meth:`serve_hosts` is, and the connection goes to the echo of the lab from the source address of this proxy, so that the echo reads the exit it declared. An
+        echo of a family the exit has not is a name without an address (SOCKS5 reply 4, HTTP 502)."""
+        source = echo_source_of(self.server) if self._declared_at is not None else None
+        if source is None:
+            return None
+        try:
+            target = route(source, host, port)
+        except NoRoute:
+            literal = dsp.address_of(host)
+            return dsp.Dial(dsp.KIND_NAME if literal is None or declared_name else dsp.kind_of(literal[0]), host, dsp.NO_ADDRESS)
+        return None if target is None else self._dial_routed(host, port, declared_name, target, port, source)
+
+    def _dial_routed(self, host: str, port: int, declared_name: bool, at: Tuple[str, int], served: int, source: Optional[str] = None) -> dsp.Dial:
+        """The Dial of a host of :meth:`serve_hosts`: the destination is named as the request names it (a name, or an address; an address in an ATYP 3 is a name, as in ``Proxy._candidates``), and the connection goes to ``at``, loopback, when the
+        request is for the port the server serves, bound to ``source`` (an address of 127.0.0.0/8) when it is given. The literal of the request is never dialled."""
+        literal = dsp.address_of(host)
+        kind = dsp.KIND_NAME if literal is None or declared_name else dsp.kind_of(literal[0])
+        if port != served:
+            return dsp.Dial(kind, host, dsp.OUTSIDE_LAB if literal is not None and not declared_name else dsp.NO_ADDRESS)
+        if literal is not None and not declared_name and literal[0] not in dsp.preference(self.config.policy):
+            return dsp.Dial(kind, host, dsp.FAMILY_NOT_ALLOWED)
+        sock = socket.socket(socket.AF_INET)
+        try:
+            no_delay(sock)
+            sock.settimeout(dsp.CONNECT_SECONDS)
+            if source is not None:
+                sock.bind((source, 0))      # the echo reads who asks from the source of the connection (``_lab_echo``)
+            sock.connect(at)
+            sock.settimeout(None)
+            with self._lock:
+                self._upstream_peers.add(tuple(sock.getsockname()[:2]))
+        except OSError as failure:
+            sock.close()
+            return dsp.Dial(kind, host, dsp.CONNECT_FAILED, detail=type(failure).__name__)
+        return dsp.Dial(kind, host, dsp.OK, family=4, upstream=sock)
 
 
 class _Pair:
@@ -316,6 +476,8 @@ class H2SiteServer:
         self.connections: List[Dict[str, Any]] = []
         self.streams: List[Dict[str, Any]] = []
         self.events: List[Tuple[str, int]] = []
+        #: ``{n: time}``: the ``time.perf_counter()`` at which the accept loop took connection ``n`` (the clock the FakeDoh's ``sent_at`` and the lab proxies' records read). Kept apart from ``connections`` and ``events``.
+        self.accepted_at: Dict[int, float] = {}
         self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._listener.bind(("127.0.0.1", 0))
@@ -363,9 +525,25 @@ class H2SiteServer:
         """The hold itself: the stimulus of the lab (a server that is slow on purpose)."""
         time.sleep(seconds)
 
+    def streams_on(self, number: int) -> List[Dict[str, Any]]:
+        """The streams the site recorded on connection ``number``, in the order they arrived."""
+        with self._lock:
+            return [dict(stream) for stream in self.streams if stream["conn"] == number]
+
     def streams_of(self, host: str) -> List[Dict[str, Any]]:
         with self._lock:
             return [dict(stream) for stream in self.streams if stream["host"] == host]
+
+    def accepted_time(self, number: int) -> Optional[float]:
+        """The ``time.perf_counter()`` at which the accept loop took connection ``number``, None for a number it never took."""
+        with self._lock:
+            return self.accepted_at.get(number)
+
+    def first_accepted_after(self, mark: int) -> Optional[float]:
+        """The ``time.perf_counter()`` at which the first connection numbered above ``mark`` was accepted (``mark`` is ``len(accepted_at)`` taken before the stimulus), None when there was none."""
+        with self._lock:
+            times = [at for number, at in self.accepted_at.items() if number > mark]
+        return min(times) if times else None
 
     def _accept_loop(self) -> None:
         while True:
@@ -373,9 +551,11 @@ class H2SiteServer:
                 connection, _peer = self._listener.accept()
             except OSError:
                 return
+            accepted = time.perf_counter()
             with self._lock:
                 self._count += 1
                 number, pair = self._count, self._pair
+                self.accepted_at[number] = accepted
                 if pair is not None and pair.first is None:
                     pair.first = number
                     wait = None
@@ -461,9 +641,10 @@ class H2SiteServer:
 
 
 class Lab:
-    """The FakeDoh, the CA, the page and the site of a test. ``delay_s`` is the time the FakeDoh holds every answer for the names of the zone (0: none)."""
+    """The FakeDoh, the CA, the page and the site of a test. ``delay_s`` is the time the FakeDoh holds every answer for the names of the zone (0: none). ``site_alpn`` is the list of protocols the TLS site
+    (the h1 site) selects from the client's ALPN offer; by default it selects none, as it always did, and a browser that was told by an HTTPS record to connect with an ALPN needs the site to select one."""
 
-    def __init__(self, directory: Path, delay_s: float = 0.0) -> None:
+    def __init__(self, directory: Path, delay_s: float = 0.0, site_alpn: Optional[List[str]] = None) -> None:
         self.directory = directory
         self._trust_model: Optional[Path] = None
         self.ca = _lab_pki.LabCa(directory, "dns timing CA")
@@ -477,6 +658,8 @@ class Lab:
         self.site_certificate = self.ca.leaf("site", ["*." + ZONE], ["127.0.0.1"], None)
         self.proxy_certificate = self.ca.leaf("proxy", [], ["127.0.0.1"], None)
         self.proxy_log: List[Dict[str, Any]] = []
+        #: Every request the plain page and the TLS site of the lab answered, in order: ``{"scheme": "http" | "https", "port": the port of the server that answered, "host": the Host header, "path": the target}``.
+        self.requests: List[Dict[str, Any]] = []
         self.arms: Dict[str, Dict[str, Any]] = {}
         #: The top-level names made by ``new_top_level_url`` (outside the zone), which the lab proxies resolve at the loopback.
         self._top_level: Set[str] = set()
@@ -492,6 +675,7 @@ class Lab:
                 super().setup()
 
             def do_GET(self) -> None:  # noqa: N802
+                outer.requests.append({"scheme": "https" if self.tls else "http", "port": self.server.server_address[1], "host": self.headers.get("Host", ""), "path": self.path})
                 body = PAGE.encode() if self.path == "/" else b"x"
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8" if self.path == "/" else "text/plain")
@@ -513,6 +697,8 @@ class Lab:
 
         self.site_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.site_context.load_cert_chain(str(self.site_certificate[0]), str(self.site_certificate[1]))
+        if site_alpn:
+            self.site_context.set_alpn_protocols(list(site_alpn))
         self._page = Server(("127.0.0.1", 0), Handler)
         self._site = Server(("127.0.0.1", 0), TlsHandler)
         self.page_port, self.site_port = self._page.server_address[1], self._site.server_address[1]
@@ -521,15 +707,28 @@ class Lab:
         #: The h2 site of the lab (one certificate per name), at a port of its own: ``new_url(lab.h2_site.port)``.
         self.h2_site = H2SiteServer(self.ca)
 
-    def provider_prefs(self) -> Dict[str, Any]:
-        """The DoH provider of the test, for the retail browser and for ours: the FakeDoh, found at the loopback with no DNS. Loopback answers are the point of the lab, so they are allowed."""
-        return {"network.trr.uri": "https://%s:%d/dns-query" % (DOH_HOST, self.doh.port), "network.trr.bootstrapAddr": "127.0.0.1", "network.trr.allow-rfc1918": True}
+    def provider_prefs(self, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """The DoH provider of the test, for the retail browser and for ours: the FakeDoh, found at the loopback with no DNS. Loopback answers are the point of the lab, so they are allowed. ``extra`` is
+        added on top (a test that gives both browsers the same TRR pref, such as a timeout); nothing is added by default."""
+        prefs = {"network.trr.uri": "https://%s:%d/dns-query" % (DOH_HOST, self.doh.port), "network.trr.bootstrapAddr": "127.0.0.1", "network.trr.allow-rfc1918": True}
+        prefs.update(extra or {})
+        return prefs
 
     def trust_model(self) -> Path:
         """The files of a profile that trusts the CA of the lab (``cells.prepare_trust_model``, started with none of the prefs of the lab), made once for the lab: the retail browser of the lab and ours both start on a copy."""
         if self._trust_model is None:
             self._trust_model = cells.prepare_trust_model(retail.retail_executable(), str(self.ca.ca_pem), self.directory / "trust-model")
         return self._trust_model
+
+    def echo_trust(self) -> Path:
+        """The file ``REQUESTS_CA_BUNDLE`` names for a launch of ours behind a lab proxy: what the core verifies its own requests against, the echo of the lab (the question of the exit, which the proxy carries to
+        ``_lab_echo``) and, for an HTTPS proxy, the proxy itself, whose certificate is a leaf of the CA of this lab. It holds the bundle of the echo (the CA of the echo joined to ``certifi``) and the CA of this lab; made once."""
+        import _lab_echo
+
+        path = self.directory / "lab-echo-trust.pem"
+        if not path.exists():
+            path.write_bytes(_lab_echo.current().bundle.read_bytes() + b"\n" + self.ca.ca_pem.read_bytes())
+        return path
 
     def resolve(self, name: str) -> List[Any]:
         """The names the lab proxies know: the zone, the top-level names and the DoH host, all at the loopback (the proxy of the lab never asks a resolver)."""
@@ -669,20 +868,27 @@ def handshakes_held(lab: Lab, seconds: float) -> Iterator[None]:
 def top_level_round(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[], Any], goto: Callable[[str], Any], tops: Tuple[str, str]) -> Dict[str, Any]:
     """One round of the connection-per-site measure: a new third-party name on the h2 site, fetched (``<base>?1``) from the page of the first top-level URL of ``tops`` and then (``<base>?2``) from the page of the second.
 
-    Returns ``{"name", "fetches": [one per top-level page, in order], "problems": [what the lab did not see]}``; a fetch is ``{"path", "gap", "dns", "connect", "conn", "streams"}`` (``conn``: the number of the
-    connection of the h2 site the stream came on, None when the site recorded none; ``streams``: how many streams the site recorded for the path), or has ``error`` (the page's) instead of the three numbers.
+    Returns ``{"name", "fetches": [one per top-level page, in order], "problems": [what the lab did not see]}``; a fetch is ``{"path", "gap", "dns", "connect", "conn", "streams", "accepted_ms", "earlier_streams",
+    "proxy"}`` (``conn``: the number of the connection of the h2 site the stream came on, None when the site recorded none; ``streams``: how many streams the site recorded for the path), or has ``error`` (the page's)
+    instead of the three numbers. The last three say whether the connection was open before the page asked for the fetch, on the one clock of the lab (``time.perf_counter()``, the one of ``H2SiteServer.accepted_at``
+    and of the ``at`` of the records of the lab proxies), taken as ``visit_at`` just before the page is told to fetch: ``accepted_ms`` is ``(accepted_at[conn] - visit_at)`` in ms, negative when the site had already
+    accepted the connection before the request of the fetch (None when the site recorded no stream); ``earlier_streams`` is the ``"host path"`` of every stream the site recorded on that connection before the stream of the
+    fetch; ``proxy`` is one ``{"ms", "command", "target", "outcome"}`` for every CONNECT a lab proxy recorded to the port of the h2 site since the round began (none in the arm with no proxy), ``ms`` being its ``at`` (the
+    moment the record was written, after the proxy dialed) minus ``visit_at``. A record of the proxy with no time is a problem of the lab.
     A fetch that fails is in ``problems``, never raised. Fails the test when a fetch neither ends nor fails within the deadline."""
     base = lab.new_url(lab.h2_site.port)
     host = host_of(base)
     fetches: List[Dict[str, Any]] = []
     problems: List[str] = []
+    begun = len(lab.proxy_log)
     for index, top in enumerate(tops):
         goto(top)
         url = "%s?%d" % (base, index + 1)
+        visit_at = time.perf_counter()
         evaluate("window.__visit(%s)" % json.dumps(url))
         seen: List[Any] = []
 
-        def done() -> bool:
+        def done(*, url=url, seen=seen) -> bool:
             seen[:] = [evaluate("window.__read(%s)" % json.dumps(url))]
             return seen[0] is not None
 
@@ -690,6 +896,16 @@ def top_level_round(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[]
             pytest.fail("the fetch of %s from the page %s did not end within %s s (the site recorded: %s)" % (url, top, FETCH_DEADLINE_S, lab.h2_site.streams_of(host)), pytrace=False)
         streams = [s for s in lab.h2_site.streams_of(host) if s["path"] == "/x?%d" % (index + 1)]
         fetch: Dict[str, Any] = {"path": "/x?%d" % (index + 1), "conn": streams[0]["conn"] if streams else None, "streams": len(streams)}
+        accepted = lab.h2_site.accepted_time(fetch["conn"]) if streams else None
+        fetch["accepted_ms"] = None if accepted is None else (accepted - visit_at) * 1000
+        fetch["earlier_streams"] = ["%s %s" % (s["host"], s["path"]) for s in lab.h2_site.streams_on(fetch["conn"]) if s["order"] < streams[0]["order"]] if streams else []
+        fetch["proxy"] = []
+        for record in list(lab.proxy_log[begun:]):
+            if record.get("command") == "CONNECT" and record.get("port") == lab.h2_site.port:
+                if record.get("at") is None:
+                    problems.append("a record of a lab proxy to the h2 site has no time (its CONNECT to %s)" % record.get("target"))
+                    continue
+                fetch["proxy"].append({"ms": (record["at"] - visit_at) * 1000, "command": record.get("command"), "target": record.get("target"), "outcome": record.get("outcome")})
         if "error" in seen[0]:
             fetch["error"] = seen[0]["error"]
             problems.append("the fetch of %s from the page %s failed: %s" % (url, top, seen[0]["error"]))
@@ -708,14 +924,24 @@ def seen_by_the_proxy(lab: Lab, url: str) -> List[Any]:
 
 # ------------------------------------------------------------------------------------------------------- the two browsers
 @contextlib.contextmanager
-def _retail_driver(lab: Lab, native: bool = False) -> Iterator[Tuple[Any, Callable[[], Any]]]:
+def _retail_driver(lab: Lab, native: bool = False, prefs: Optional[Dict[str, Any]] = None, profile_model: Optional[Path] = None) -> Iterator[Tuple[Any, Callable[[], Any]]]:
     """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh, on its first page: ``(driver, pause)``. With ``native`` it is given no TRR pref at all (``network.trr.mode`` stays at its
-    default, and the provider is not named), so every lookup goes to the resolver of the machine, as it does for a retail user who has not turned DoH on.
+    default, and the provider is not named), so every lookup goes to the resolver of the machine, as it does for a retail user who has not turned DoH on. ``prefs`` are put on top of all of those (a test
+    that restores a pref of a retail user's Firefox, or gives a timeout): none by default.
 
     It starts on a profile that already trusts the CA of the lab (``Lab.trust_model``), never on one that imports the CA after the start: with DoH the browser connects to the FakeDoh at start, and an import made
-    meanwhile can lose against the trust cache (see ``cells.CellRetailSession``), which leaves the CA refused for the whole session."""
-    prefs = dict(RETAIL_PREFS) if native else dict(RETAIL_PREFS, **{"network.trr.mode": 3}, **lab.provider_prefs())
-    with cells.CellRetailSession(retail.retail_executable(), prefs, {}, trust_model=lab.trust_model()) as session:
+    meanwhile can lose against the trust cache (see ``cells.CellRetailSession``), which leaves the CA refused for the whole session.
+
+    ``profile_model`` (none by default: the profile is new, from the trust model of the lab) is the copy of a profile that a retail browser of this lab has already run and left by a clean quit: it is copied into the profile of
+    this launch, so the browser comes back as a user's does, with what the first run saved (a login). It holds the files that trust the CA (the first run started from the trust model), and the trust model is NOT copied over it: its
+    ``key4.db`` would replace the one whose key encrypts the saved logins."""
+    given = dict(RETAIL_PREFS) if native else dict(RETAIL_PREFS, **{"network.trr.mode": 3}, **lab.provider_prefs())
+    given.update(prefs or {})
+    if profile_model is None:
+        session = cells.CellRetailSession(retail.retail_executable(), given, {}, trust_model=lab.trust_model(), marionette_recommended=True)
+    else:
+        session = cells.CellRetailSession(retail.retail_executable(), given, {}, profile_model=profile_model, marionette_recommended=True)
+    with session as session:
         driver = retail.RetailDriver(session)
 
         def pause() -> None:
@@ -725,54 +951,116 @@ def _retail_driver(lab: Lab, native: bool = False) -> Iterator[Tuple[Any, Callab
 
 
 @contextlib.contextmanager
-def retail_page(lab: Lab, native: bool = False) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any]]]:
+def retail_page(lab: Lab, native: bool = False, prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any]]]:
     """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh (with ``native``, by the resolver of the machine: see :func:`_retail_driver`), on the page of the lab: ``(evaluate, pause)``."""
-    with _retail_driver(lab, native) as (driver, pause):
+    with _retail_driver(lab, native, prefs) as (driver, pause):
         driver.goto(lab.page_url())
         yield driver.eval, pause
 
 
 @contextlib.contextmanager
-def retail_tab(lab: Lab) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any]]]:
-    """Retail Firefox 159 as in :func:`retail_page`, on no page of the lab yet: ``(evaluate, pause, goto)``, ``goto(url)`` loads a top-level page in the one tab."""
-    with _retail_driver(lab) as (driver, pause):
-        yield driver.eval, pause, driver.goto
-
-
-def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH) -> LabProxy:
-    """A started lab proxy of ``kind``, which records into the log of the lab and into its own ``records``."""
-    config = dsp.ProxyConfig(name=name, kind=PROXY_KINDS[kind], host="127.0.0.1", udp=udp,
-                             cert=str(lab.proxy_certificate[0]) if kind == "https" else None, key=str(lab.proxy_certificate[1]) if kind == "https" else None)
-    proxy = LabProxy(config, lab.resolve, lab.proxy_log.append)
-    proxy.start()
-    return proxy
+def stock_page(lab: Lab, kind: str) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy]]:
+    """Retail Firefox 159 with its default prefs behind a lab proxy of ``kind``, the reference for the outcome of a cell of ours behind the same proxy: ``(evaluate, pause, proxy)``, on the page of the lab. The proxy is
+    started for it (UDP both, as :func:`_start_proxy` makes it) and stopped after the browser ended; the browser is given :data:`RETAIL_PREFS`, no TRR pref (its lookups are the resolver's, as for a user who has not turned DoH on) and
+    the prefs of the road a user's proxy settings write (``cells.retail_road_prefs``)."""
+    proxy = _start_proxy(lab, kind, "stock-" + kind)
+    try:
+        road = cells.retail_road_prefs({"kind": kind, "host": "127.0.0.1", "port": proxy.port})
+        with _retail_driver(lab, native=True, prefs=road) as (driver, pause):
+            driver.goto(lab.page_url())
+            yield driver.eval, pause, proxy
+    finally:
+        proxy.stop()
 
 
 @contextlib.contextmanager
-def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
+def retail_tab(lab: Lab, prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any]]]:
+    """Retail Firefox 159 as in :func:`retail_page`, on no page of the lab yet: ``(evaluate, pause, goto)``, ``goto(url)`` loads a top-level page in the one tab."""
+    with _retail_driver(lab, prefs=prefs) as (driver, pause):
+        yield driver.eval, pause, driver.goto
+
+
+def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH, names_only: bool = False, credentials: Optional[Tuple[str, str]] = None, exit_ip: Optional[str] = EXIT) -> LabProxy:
+    """A started lab proxy of ``kind``, which records into the log of the lab and into its own ``records``. With ``names_only`` (``http`` and ``socks5`` only) it takes a destination by name and refuses an address
+    (``ProxyConfig.names_only`` of ``_dualstack_proxies``); a caller that does not pass it gets the proxy it always got. With ``credentials`` (``(user, password)``, HTTP Basic or SOCKS5 RFC 1929) the proxy asks for them: no ``credentials``, no demand.
+    It declares its exit, ``exit_ip`` (:meth:`LabProxy.declare_exit`): the question of the exit that a launch of ours puts to it crosses it to the echo of the lab, which
+    answers that exit; with ``exit_ip`` None it declares none and refuses the question as any destination outside the lab."""
+    config = dsp.ProxyConfig(name=name, kind=PROXY_KINDS[kind], host="127.0.0.1", udp=udp, names_only=names_only,
+                             user=credentials[0] if credentials else None, password=credentials[1] if credentials else None,
+                             cert=str(lab.proxy_certificate[0]) if kind == "https" else None, key=str(lab.proxy_certificate[1]) if kind == "https" else None)
+    proxy = LabProxy(config, lab.resolve, lab.proxy_log.append)
+    proxy.start()
+    if exit_ip is not None:
+        proxy.declare_exit(exit_ip)
+    return proxy
+
+
+def _trust_of(directory: Path, echoes: Echoes, lab: Lab) -> Path:
+    """The file the core is given to trust (``REQUESTS_CA_BUNDLE``) when the question of its exit goes through the proxy to the echoes: the authority of the echoes, which signed their certificate, and the authority of the lab, which signed
+    the certificate of an HTTPS proxy (the core verifies the proxy it talks to with the same file). Written in ``directory``."""
+    bundle = directory / "trust-of-the-exit-question.pem"
+    bundle.write_bytes(echoes.bundle.read_bytes().rstrip(b"\n") + b"\n" + Path(str(lab.ca.ca_pem)).read_bytes())
+    return bundle
+
+
+def ours_profile(directory: Path, kind: str) -> Path:
+    """The profile directory ours is launched on behind a proxy of ``kind`` (``_ours``): the files the core wrote there (``user.js``) are read from it while the session runs."""
+    return directory / ("profile-" + kind)
+
+
+@contextlib.contextmanager
+def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True, extra_prefs: Optional[Dict[str, Any]] = None, credentials: Optional[Tuple[str, str]] = None, echoes: Optional[Echoes] = None,
+          routes: Optional[Callable[[LabProxy], None]] = None, before_context: Optional[Callable[[LabProxy], Any]] = None, exit_ip: Optional[str] = EXIT, udp_stun_servers: Optional[List[str]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
     """Ours launched as the product launches it behind the lab proxy of ``kind`` (the proxy is the core's, the provider is the FakeDoh's), with the page of the lab open in the default context
     (``own_context`` false) or in a new context made through the product with a proxy of its own, of the same kind (true): ``(evaluate, pause, launch proxy, proxy of the page, goto)``; both proxies are
-    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended.
+    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended. ``extra_prefs`` are given to the core with the provider of the lab (``Lab.provider_prefs``), after it: none by default. ``credentials`` (``(user, password)``): the launch proxy asks for them and the core is given them with the proxy (the context proxy of ``own_context`` asks for none); none by default. ``echoes`` (:class:`_lab_echoes.Echoes`): the launch proxy ends the CONNECTs to port 443 of the echo names and literals at the echoes BEFORE the launch, and the core is given
+    the authority of the echoes (and the one of the lab, which signed the certificate of an HTTPS proxy) as ``REQUESTS_CA_BUNDLE`` for the length of the session, so the question of the exit of the launch (``invisible_core._geo``) goes through the
+    proxy and is answered by an echo, and nothing of it is replaced; with ``echoes`` the proxies declare no exit (``exit_ip`` is not used) and the launch names no zone and no language; none by default: the proxies declare ``exit_ip``, as below. ``routes`` (called with the launch proxy before the launch, as ``echoes`` is served): what a test asks of the proxy before the browser exists, such as ``LabProxy.serve_hosts`` to end the CONNECTs to the DoH provider of the test at the FakeDoh of the lab; none by default. With ``own_context``, ``before_context(proxy of the page)`` is called once the proxy of the page is started and before the context is made (None: nothing), for a test that arms the proxy from the birth of the context.
 
     ``kind`` :data:`DIRECT` is ours with no proxy and no pref of the lab: the product's own state, which resolves with the resolver of the machine (``netwerk/dns/StealthSessionResolver.h``: a context that has no
-    proxy has no TRR, the native resolver, as in retail). It has no launch proxy and no page proxy (both are None) and no context of its own."""
+    proxy has no TRR, the native resolver, as in retail). It has no launch proxy and no page proxy (both are None) and no context of its own.
+
+    ``exit_ip`` is the exit both proxies declare (:func:`_start_proxy`): the core measures it through them. None: they declare none and refuse the question of the exit, so the road is not measured.
+    ``udp_stun_servers`` are the STUN servers the core measures the UDP exit of a SOCKS5 proxy with (``"ip:port"``): None, the defaults of the core, which no relay of the lab carries (the measurement of the relay ends ``unmeasured`` at the end of its schedule and the road is
+    declared ``none``); a STUN server of the lab that the relay reaches (``_socks_servers.FakeStun`` on loopback, answering the exit the proxy declared) makes the road of the relay ``coherent``, and the core declares ``whole``."""
     direct = kind == DIRECT
     if direct and own_context:
         raise ValueError("ours with no proxy has no context of its own to give a proxy to")
-    launch_proxy = None if direct else _start_proxy(lab, kind, kind)
+    # With ``echoes`` the proxy declares no exit: the echoes the test passed answer the question, routed at them (``Echoes.served_by``), and the launch is as the cell that passed them always had it.
+    declared_exit = None if echoes is not None else exit_ip
+    launch_proxy = None if direct else _start_proxy(lab, kind, kind, credentials=credentials, exit_ip=declared_exit)
     proxies = [] if direct else [launch_proxy]
     try:
-        profile = cells.copy_trust_model(model, directory / ("profile-" + kind))
-        session = EndingPlaywright(42, headless=True, proxy=None if direct else {"server": "%s://127.0.0.1:%d" % (kind, launch_proxy.port)}, humanize=False, show_cursor=False,
-                                   extra_prefs=None if direct else lab.provider_prefs(), binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
-        with session as launched:
+        profile = cells.copy_trust_model(model, ours_profile(directory, kind))
+        if echoes is not None:
+            if direct:
+                raise ValueError("ours with no proxy has no launch proxy to carry the question of its exit to the echoes")
+            echoes.served_by(launch_proxy)
+            bundle = _trust_of(directory, echoes, lab)
+        else:
+            # The exit of the launch and of the context is MEASURED through the proxy (``measure_exit``): the question crosses it to the echo of the lab, and ``REQUESTS_CA_BUNDLE`` is the authority that echo and, for an HTTPS proxy,
+            # the proxy itself answer under. The zone and the language are the session's own parameters, as in every launch of the tests that names them.
+            bundle = lab.echo_trust()
+        if routes is not None:
+            if direct:
+                raise ValueError("ours with no proxy has no launch proxy to route")
+            routes(launch_proxy)
+        measured = {} if echoes is not None else {"timezone": "America/New_York", "locale": "en-US"}
+        session = EndingPlaywright(42, headless=True, proxy=None if direct else dict({"server": "%s://127.0.0.1:%d" % (kind, launch_proxy.port)}, **({"username": credentials[0], "password": credentials[1]} if credentials else {})), humanize=False, show_cursor=False,
+                                   udp_stun_servers=udp_stun_servers, **measured,
+                                   extra_prefs=None if direct else lab.provider_prefs(extra_prefs), binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.dict(os.environ, {cells.CA_BUNDLE_VARIABLE: str(bundle)}))
+            launched = stack.enter_context(session)
             root = launched.browser
             session._patch_new_context_defaults(root)
             if own_context:
                 # The proxy of the page's context refuses UDP at once (the core measures the UDP exit of a SOCKS5 proxy of a context when it is made, and a relay that never answers would make the
                 # test wait for that measurement); the page of the test makes TCP only.
-                page_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE)
+                page_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE, exit_ip=declared_exit)
                 proxies.append(page_proxy)
+                if before_context is not None:
+                    before_context(page_proxy)
                 context = root.new_context(proxy={"server": "%s://127.0.0.1:%d" % (kind, page_proxy.port)}, ignore_https_errors=True)
                 page = context.new_page()
             else:
@@ -794,18 +1082,28 @@ def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, 
 
 
 @contextlib.contextmanager
-def ours_page(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy]]:
+def ours_page(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None, exit_ip: Optional[str] = EXIT) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy]]:
     """Ours behind the lab proxy of ``kind``, launched as the product launches it (the proxy is the core's, the provider is the FakeDoh's), on the page of the lab: ``(evaluate, pause, proxy)``; the proxy is None for
-    :data:`DIRECT`, ours with no proxy."""
-    with _ours(lab, kind, model, directory, own_context=False) as (evaluate, pause, proxy, _page_proxy, _goto):
+    :data:`DIRECT`, ours with no proxy. The proxy declares the exit ``exit_ip`` and the core measures it through the proxy (:func:`_start_proxy`); with ``exit_ip`` None the proxy declares none, refuses every echo, and the road of the
+    launch is not measured (every form ``unmeasured``)."""
+    with _ours(lab, kind, model, directory, own_context=False, extra_prefs=extra_prefs, exit_ip=exit_ip) as (evaluate, pause, proxy, _page_proxy, _goto):
         yield evaluate, pause, proxy
 
 
 @contextlib.contextmanager
-def ours_tab(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
-    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab."""
-    with _ours(lab, kind, model, directory, own_context=False, start=False) as (evaluate, pause, proxy, _page_proxy, goto):
+def ours_tab(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None, credentials: Optional[Tuple[str, str]] = None, echoes: Optional[Echoes] = None,
+             routes: Optional[Callable[[LabProxy], None]] = None, udp_stun_servers: Optional[List[str]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
+    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab. ``extra_prefs`` as in :func:`ours_page`: none by default. ``credentials``, ``echoes``, ``routes`` and ``udp_stun_servers`` as in :func:`_ours`: none by default."""
+    with _ours(lab, kind, model, directory, own_context=False, start=False, extra_prefs=extra_prefs, credentials=credentials, echoes=echoes, routes=routes, udp_stun_servers=udp_stun_servers) as (evaluate, pause, proxy, _page_proxy, goto):
         yield evaluate, pause, goto, proxy
+
+
+@contextlib.contextmanager
+def ours_tab_in_a_context_of_its_own(lab: Lab, kind: str, model: Path, directory: Path, before_context: Optional[Callable[[LabProxy], Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
+    """Ours as in :func:`ours_page_in_a_context_of_its_own`, on no page of the lab yet: ``(evaluate, pause, P2, P1, goto)``, ``goto(url)`` loads a top-level page in the tab of the new context.
+    ``before_context(P2)`` is called with P2 started and the context not yet made (None: nothing), so a test can arm P2 for everything the browser asks it from the birth of the context."""
+    with _ours(lab, kind, model, directory, own_context=True, start=False, before_context=before_context) as (evaluate, pause, launch_proxy, page_proxy, goto):
+        yield evaluate, pause, page_proxy, launch_proxy, goto
 
 
 @contextlib.contextmanager

@@ -151,6 +151,9 @@ def test_the_control_is_launched_by_the_core_it_was_built_for_never_by_the_candi
 
     monkeypatch.setattr(ab, "gate", _GateWithAFakeDump(script))
     monkeypatch.setattr(ab, "MIN_LEAVES", {1.0: 6})
+    # The machine the published set is given (scripts/ci_ab_machine.py) is read out of a real core's profile, and the two cores here are fakes with no profile: this test is about which
+    # python launches the control, and the machine has its own tests (tests/test_ab_oracle.py). The dump still gets the `--machine` file, as it does in a run.
+    monkeypatch.setattr(ab, "make_machine", lambda visits, out, work, python, candidate_seal=None: out / "machine.json" if python else None)
     monkeypatch.setenv("PYTHONPATH", str(candidate_site))  # the job's python imports the candidate's core, as the gate's does
     monkeypatch.setenv(PUBLISHED_PYTHON_ENV, str(published_python))
     monkeypatch.setenv("INVISIBLE_CORE_PIN", "allow")
@@ -221,10 +224,13 @@ def _own_cache(monkeypatch):
     monkeypatch.setattr(ab, "own_cache_env", lambda env, folder, platform=None: dict(env))
 
 
-def _check_set_side(cmd, env, python, seal):
+def _check_set_side(cmd, env, python, seal, moz_log=None):
+    """`moz_log` is the log the oracle itself asks of its engine (the page oracle's dump: exactly MEDIA_MOZ_LOG); the other oracles run with none."""
     assert cmd[0] == python, "the control runs in the venv of the published set, not in the python of the job"
-    for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "MOZ_LOG"):
+    for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV") + (("MOZ_LOG",) if moz_log is None else ()):
         assert name not in env, "%s of the candidate's job reaches the published set's process and can make it import another core" % name
+    if moz_log is not None:
+        assert env["MOZ_LOG"] == moz_log != JOB_ENV["MOZ_LOG"], "the page oracle's own log, not the job's"
     assert env["INVISIBLE_CORE_AUTOFIX"] == "off" and "INVISIBLE_CORE_PIN" not in env, "the pin of the set's wrapper on its core stays checked, as on a user's machine"
     assert env.get("INVISIBLE_SEAL_FILE") == seal and env["STEALTHFOX_GEOIP_MMDB"] == "/lab/geoip.mmdb", "the lab's files still reach it"
 
@@ -233,7 +239,7 @@ def test_the_page_oracle_runs_the_control_dump_in_the_set_s_python(tmp_path, mon
     calls = _recorded(monkeypatch, ab)
     _own_cache(monkeypatch)
     assert ab.run_dump("pub", None, "linux-x86_64", tmp_path / "o", [(1.0, 11)], python="/set/bin/python") == 0
-    _check_set_side(*calls[0], "/set/bin/python", None)
+    _check_set_side(*calls[0], "/set/bin/python", None, moz_log=ab.MEDIA_MOZ_LOG)
     assert calls[0][0][1] == str(Path(gate.__file__))
     assert ab.run_dump("cand", tmp_path / "s.json", "linux-x86_64", tmp_path / "o", [(1.0, 11)]) == 0
     cmd, env = calls[1]
@@ -303,11 +309,11 @@ def test_a_label_that_is_not_the_engine_of_the_set_is_refused(tmp_path, monkeypa
 def _written_tags(path: Path) -> list:
     """The `firefox-<N>` string constants of the CODE of a script (docstrings and comments are prose, and may name a release)."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    docstrings = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    docstrings = {n.body[0].value for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                   and n.body and isinstance(n.body[0], ast.Expr) and isinstance(getattr(n.body[0], "value", None), ast.Constant)}
     import re
 
-    return [(n.lineno, n.value) for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docstrings
+    return [(n.lineno, n.value) for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n not in docstrings
             and re.fullmatch(r"firefox-\d+(-candidate)?", n.value)]
 
 

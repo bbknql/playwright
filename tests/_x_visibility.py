@@ -66,6 +66,10 @@ WATCH_MASK = VISIBILITY_CHANGE_MASK | FOCUS_CHANGE_MASK | ENTER_WINDOW_MASK | LE
 #: background pixel.
 CW_BACK_PIXEL, CW_OVERRIDE_REDIRECT = 1 << 1, 1 << 9
 COVER_MARGIN = 32
+#: The root of the private display of the covering tests (``WIDTHxHEIGHTxDEPTH``): larger than any toplevel the engine opens there. A maximized declared window of
+#: 1280x752 CSS px at 1.5 is a toplevel of 1920x1127 on Linux, taller than the 1080 of the default root: its cover took the whole root and the pointer, warped to the root's corner, was inside it
+#: ("arrangement: the pointer is inside the covered window", run 50820403378, job 156841930797). Only the test's own display is larger; no page reads it (a page reads the declared screen).
+COVER_DISPLAY_SCREEN = "3840x2160x24"
 COVER_BACKGROUND = 0x303030
 #: The ``state`` of a ``VisibilityNotify``.
 STATES = {0: "Unobscured", 1: "PartiallyObscured", 2: "FullyObscured"}

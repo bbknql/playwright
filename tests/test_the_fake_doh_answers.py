@@ -441,16 +441,48 @@ def test_a_connect_to_a_loopback_address_is_relayed_for_real_and_recorded(doh):
     assert doh.queries == []
 
 
-def test_a_connect_that_would_leave_the_loopback_is_refused_and_never_resolved(doh):
+def test_a_connect_that_would_leave_the_loopback_is_refused_and_so_is_a_name_the_zone_does_not_know(doh):
     with DohGateway("gw1", doh) as gw:
         s, code = _socks_connect(gw.port, "198.51.100.77", 80)
         assert code == 2
         s.close()
-        s, code = _socks_connect(gw.port, "page-a.test", 80, by_name=True)
-        assert code == 4, "a name is refused, not looked up"
+        s, code = _socks_connect(gw.port, "unknown.test", 80, by_name=True)
+        assert code == 4, "a name the zone does not know is host unreachable, as a real proxy answers when its resolver has no answer"
         s.close()
-        assert gw.refused == [("198.51.100.77", 80), ("page-a.test", 80)]
-        assert ("page-a.test", 80) in gw.connects, "a CONNECT by name is visible to a test that forbids it"
+        assert gw.refused == [("198.51.100.77", 80), ("unknown.test", 80)]
+        assert ("unknown.test", 80) in gw.connects, "a CONNECT by name is visible to a test that forbids it"
+        assert [h for _event, h, _p in gw.connect_events] == ["198.51.100.77", "unknown.test"]
+        assert [r["reason"] for r in gw.guard.records][1] == "a name the resolver of the lab does not know"
+
+
+def test_a_connect_by_name_is_resolved_with_the_zone_and_relayed_when_it_maps_to_loopback_and_refused_when_it_maps_past_it(doh):
+    doh.names["far.test"] = "198.51.100.5"
+    echo = socket.socket()
+    echo.bind(("127.0.0.1", 0))
+    echo.listen(1)
+
+    def serve():
+        c, _ = echo.accept()
+        c.sendall(c.recv(100).upper())
+        c.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    with DohGateway("gw1", doh) as gw:
+        port = echo.getsockname()[1]
+        s, code = _socks_connect(gw.port, "page-a.test", port, by_name=True)
+        assert code == 0
+        s.sendall(b"ping")
+        assert s.recv(10) == b"PING"
+        s.close()
+        assert gw.connects == [("page-a.test", port)], "the name is kept as it was received"
+        assert gw.refused == []
+        s, code = _socks_connect(gw.port, "far.test", 80, by_name=True)
+        assert code == 2
+        s.close()
+        assert gw.refused == [("far.test", 80)]
+        assert "far.test" in gw.guard.records[0]["reason"] and "198.51.100.5" in gw.guard.records[0]["reason"]
+    echo.close()
+    assert doh.queries == [], "the gateway resolves with the zone, it never asks the DoH"
 
 
 def test_the_first_connection_can_be_answered_late(doh):
@@ -485,3 +517,92 @@ def test_a_killed_gateway_refuses_and_drops_its_open_tunnels(doh):
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=2)
     assert gw.killed and doh.vias_of("other.test") == set()
+
+
+# ------------------------------------------------------------------ the events a test waits on: a query, a connection that ends, a held name
+def test_a_query_takes_a_lab_event_and_the_event_of_its_connection_and_the_wait_for_the_names_returns_when_each_has_a_query(doh_h1_only):
+    before_connection = ds.lab_event()
+    tls = _tls(("127.0.0.1", doh_h1_only.port), alpn=["http/1.1"])
+    try:
+        assert _h1_request(tls, "POST", DOH_PATH, encode_query("page-a.test"), "application/dns-message")[0] == 200
+        between = ds.lab_event()
+        assert _h1_request(tls, "POST", DOH_PATH, encode_query("_8080._https.other.test", QTYPE_HTTPS), "application/dns-message")[0] == 200
+    finally:
+        tls.close()
+    after = ds.lab_event()
+    first, second = doh_h1_only.query_events
+    assert [first[1:4], second[1:4]] == [("page-a.test", QTYPE_A, "direct"), ("_8080._https.other.test", QTYPE_HTTPS, "direct")]
+    assert before_connection < first[4] < first[0] < between < second[0] < after, "the connection is opened before its first query, and the events of the queries fall between the moments the test took"
+    assert second[4] == first[4], "two queries of one connection carry the event of the one connection"
+    assert doh_h1_only.wait_for_names("direct", ["page-a.test", "other.test"], 30) is True, "a query for a name under `other.test` (its HTTPS record) is a query for it"
+    assert doh_h1_only.wait_for_names("direct", ["page-a.test", "nobody.test"], 0.05) is False, "one name with no query keeps the wait"
+    assert doh_h1_only.wait_for_names("direct", ["a.test"], 0.05) is False and doh_h1_only.wait_for_names("direct", ["er.test"], 0.05) is False, "a name is not a suffix of another name's text"
+    assert doh_h1_only.wait_for_names("gw-other", ["page-a.test"], 0.05) is False, "a query of another road is not counted"
+    assert [q[1] for q in doh_h1_only.queries_under("direct", "other.test")] == ["_8080._https.other.test"]
+    second_connection = _tls(("127.0.0.1", doh_h1_only.port), alpn=["http/1.1"])
+    try:
+        assert _h1_request(second_connection, "POST", DOH_PATH, encode_query("page-a.test"), "application/dns-message")[0] == 200
+    finally:
+        second_connection.close()
+    assert doh_h1_only.query_events[2][4] > doh_h1_only.query_events[1][0], "a connection opened after a query carries a later event than that query"
+
+
+def test_an_open_connection_is_listed_and_the_wait_for_its_end_returns_with_the_event_of_the_end(doh):
+    tls = _tls(("127.0.0.1", doh.port), alpn=["http/1.1"])
+    try:
+        assert _h1_request(tls, "POST", DOH_PATH, encode_query("page-a.test"), "application/dns-message")[0] == 200
+        assert doh.open_connections("direct") == ["direct"]
+        assert doh.wait_until_closed("direct", 0.05) is False, "a connection is open"
+        assert doh.last_closed_event("direct") is None, "no connection has ended"
+    finally:
+        tls.close()
+    assert doh.wait_until_closed("direct", 30) is True
+    after = ds.lab_event()
+    assert doh.open_connections("direct") == []
+    assert [via for _e, via in doh.closed_connections] == ["direct"]
+    assert doh.last_closed_event("direct") == doh.closed_connections[0][0] < after
+    assert doh.wait_until_closed("gw-other", 0.05) is True, "a road with no connection is closed from the start"
+    assert doh.last_closed_event("gw-other") is None
+    # The server ends an h2 connection with nothing held after `idle_s`: the default is a minute, and a test that judges who ends a connection puts it out of reach.
+    assert doh.idle_s == ds.SERVER_IDLE_S == 60.0
+    doh.idle_s = 0.2
+    import h2.connection  # noqa: F401  (a missing dependency is red, not a skip)
+    idle = _tls(("127.0.0.1", doh.port), alpn=["h2"])
+    try:
+        assert idle.selected_alpn_protocol() == "h2"
+        with doh._changed:
+            assert doh._changed.wait_for(lambda: len(doh.closed_connections) == 2, 30), "the server ended the h2 connection that nobody used for idle_s, and the client never closed it"
+        assert [via for _e, via in doh.closed_connections] == ["direct", "direct"] and doh.open_connections("direct") == []
+    finally:
+        idle.close()
+
+
+def test_a_held_name_and_every_name_under_it_is_held_for_the_whole_day_and_no_other_name_is(doh):
+    doh.held_names.add("held.test")
+    assert doh._delay_of("held.test") == ds.HELD_FOR == 24 * 3600
+    assert doh._delay_of("n1.held.test", QTYPE_A) == ds.HELD_FOR
+    assert doh._delay_of("_8080._https.n1.held.test", QTYPE_HTTPS) == ds.HELD_FOR
+    assert doh._delay_of("page-a.test") == 0.0
+    assert doh._delay_of("notheld.test") == 0.0, "a name that only ends with the label's text is not under it"
+    assert FakeDoh(NAMES, held_names={"Held.Test."}).held_names == {"held.test"}
+
+
+def test_the_confirmation_of_a_proxied_context_is_the_one_question_admitted_outside_its_zone():
+    """The questions of the DoH that no name of the test's zone explains are a leak, but the confirmation of the DoH that a context behind a proxy puts to it when it is made (the question of Mozilla, TRRService.cpp:875;
+    ordine-doh-confirm-2.md, decision 6) is admitted: type NS, the name of ``network.trr.confirmationNS``, by a gateway of the test, twice at most for each gateway. Anything else stays listed, and ``direct`` stays forbidden."""
+    q = ds.DohQuery
+    zone = ["page-a.test"]
+    ns = ds.confirmation_ns()
+    assert ns == "example.com" == ds.FIREFOX_CONFIRMATION_NS, "the name of the confirmation is the one Firefox gives the pref (all.js:3274)"
+    assert ds.confirmation_ns({ds.CONFIRMATION_NS_PREF: "Confirm.Example."}) == "confirm.example", "a test that sets the pref names its own confirmation, read from the prefs it launches with"
+    assert ds.asked_outside([q("page-a.test", QTYPE_A, "gw"), q("_443._https.page-a.test", QTYPE_HTTPS, "gw")], zone) == []
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw"), q(ns, ds.QTYPE_NS, "gw")], zone, gateways=["gw"]) == [], "the confirmation and its second attempt"
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw")] * 3, zone, gateways=["gw"]) == [q(ns, ds.QTYPE_NS, "gw")], "a third confirmation by the same gateway is listed"
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw-a"), q(ns, ds.QTYPE_NS, "gw-b")] * 2, zone, gateways=["gw-a", "gw-b"]) == [], "two for each gateway of the test"
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "direct")], zone, gateways=["gw"]) == [q(ns, ds.QTYPE_NS, "direct")], "by the road of no gateway it is a leak"
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw-other")], zone, gateways=["gw"]) == [q(ns, ds.QTYPE_NS, "gw-other")], "by a gateway that is not the test's it is a leak"
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw")], zone) == [q(ns, ds.QTYPE_NS, "gw")], "with no gateway named nothing is admitted"
+    others = [q(ns, QTYPE_A, "gw"), q(ns, QTYPE_HTTPS, "gw"), q("other.test", ds.QTYPE_NS, "gw"), q("background.test", QTYPE_A, "gw")]
+    assert ds.asked_outside(others, zone, gateways=["gw"]) == others, "the same name with another type, and another name with the type NS, are leaks"
+    assert ds.asked_outside([q("conf.test", ds.QTYPE_NS, "gw")], zone, gateways=["gw"], prefs={ds.CONFIRMATION_NS_PREF: "conf.test"}) == []
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw")], zone, gateways=["gw"], prefs={ds.CONFIRMATION_NS_PREF: "conf.test"}) == [q(ns, ds.QTYPE_NS, "gw")], "the name is the pref's, not example.com written by hand"

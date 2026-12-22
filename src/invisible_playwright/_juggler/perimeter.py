@@ -217,6 +217,17 @@ def refusal(operation):
             "not by omission. See 32-stacco-da-playwright.md section 5.4.")
 
 
+#: ⛔ WHY THE VIEWPORT IS REFUSED WHEN IT DOES NOT FIT THE SCREEN OF THE SEED. A window's content area is the work area of the
+#: screen minus the browser's own interface, and a retail Firefox on Windows cannot be given a page bigger than that: its `innerHeight`
+#: is at most the work area's height minus the interface, whatever size a client asks for. A viewport that is bigger than the usable
+#: area of the declared screen would pass to the engine and a page would read an `innerHeight` beside an `outerHeight` that no retail
+#: gives (a 1280x720 viewport on a 1366x768 screen, whose usable area is 1366x635, read 720 beside 736). The sentence names the
+#: screen the seed declares, the area, and the three ways out. The fields are filled by `_refuse_parameter`.
+_VIEWPORT_OUTSIDE_THE_SCREEN = (
+    "the viewport does not fit the usable area {area_width}x{area_height} (CSS pixels) of the screen this seed declares "
+    "({device_width}x{device_height} device pixels at {scale_percent}% scale, {screen_width}x{screen_height} CSS pixels), and a "
+    "page in a window that big would read an innerWidth or innerHeight that no Windows Firefox gives on that screen. ")
+
 #: ⛔ A PARAMETER OF A SERVED OPERATION THAT IS REFUSED, keyed by (operation, parameter), and the sentence a caller reads.
 #: The operations above are refused whole; these are refused one parameter (or one value of it) at a time, and the call
 #: without them is served. They are raised in `server.py` by `_refuse_parameter(operation, parameter)`, the one function
@@ -251,9 +262,23 @@ REFUSED_PARAMETERS = {
         'caret out or pass "hide".',
     ("screenshot", "omitBackground"):
         "Not implemented",
+    ("new_context", "viewport"):
+        "new_context(viewport={viewport_width}x{viewport_height}) is not served: " + _VIEWPORT_OUTSIDE_THE_SCREEN +
+        "The viewport chooses the screen, and it can only do so before the session is made: give it at launch "
+        "(InvisiblePlaywright(viewport=...)), which draws a screen it fits; use another seed; or pin the screen (the pin keys "
+        "screen.width, screen.height and screen.dpr) to one it fits.",
+    ("set_viewport_size", "viewport"):
+        "page.set_viewport_size({viewport_width}x{viewport_height}) is not served: " + _VIEWPORT_OUTSIDE_THE_SCREEN +
+        "Ask for a size inside the area; or give the viewport at launch (InvisiblePlaywright(viewport=...)), which draws a "
+        "screen it fits; use another seed; or pin the screen (the pin keys screen.width, screen.height and screen.dpr) to one "
+        "it fits.",
 }
 
 
-def parameter_refusal(operation, parameter):
-    """The sentence for a refused (operation, parameter): `KeyError` for one that is not declared."""
-    return REFUSED_PARAMETERS[(operation, parameter)]
+def parameter_refusal(operation, parameter, **fields):
+    """The sentence for a refused (operation, parameter): `KeyError` for one that is not declared.
+
+    A sentence that names values of the case (the viewport asked for and the screen of the seed) holds them as `{name}` fields, and
+    the call that refuses gives them; one declared without fields is the same text for every caller."""
+    sentence = REFUSED_PARAMETERS[(operation, parameter)]
+    return sentence.format(**fields) if fields else sentence

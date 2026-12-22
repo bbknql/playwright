@@ -9,14 +9,19 @@ read from the SITE, and the record of the proxy is a second witness. A fake reso
 * SOCKS5 UDP ``both`` / ``v4`` / ``none`` towards IPv4 and IPv6 sites, the relay living as long as the control connection;
 * SOCKS4 (a literal) and SOCKS4a (a name), the absolute form of an HTTP request forwarded in origin form, HTTPS with a certificate made here;
 * nothing outside the lab is dialled or written in the record; every thread of a proxy is gone after ``stop``;
-* the command line prints its ports and READY, serves, and closes on SIGTERM (CTRL_BREAK on Windows).
+* the command line prints its ports and READY, serves, and closes on SIGTERM (CTRL_BREAK on Windows);
+* a double with a state is new for each run: the line ``reset`` on the standard input of the process puts every proxy back to what a new one has (``Proxy.begin_run``: the count of the CONNECTs, then ``reset_state``),
+  is answered with ``RESET`` after the last one, any other line is ignored and the end of the input stops nothing; two legs in a row on the same instance see the same first answer; the lab's side of it
+  (``ServerProcess.reset``) waits for that line and says what was stuck when it does not come; a CONNECT a class served after a wait carries ``delay_ms`` in its record, and one served at once does not.
 
 Needs the IPv6 loopback: without it the tests FAIL and say so (a machine without it cannot run the lab).
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
+import queue
 import select
 import signal
 import socket
@@ -98,6 +103,8 @@ class FamilyTargets:
     def __init__(self) -> None:
         self.heads: List[str] = []
         self.udp_families: List[int] = []
+        #: The source address of every datagram the UDP sites received, in order: the address the peer (a proxy's relay) really sent from.
+        self.udp_sources: List[str] = []
         self._lock = threading.Lock()
         self._stop_r, self._stop_w = socket.socketpair()
         self._sockets: Dict[socket.socket, Tuple[str, int]] = {}
@@ -147,6 +154,7 @@ class FamilyTargets:
                     continue
                 with self._lock:
                     self.udp_families.append(family)
+                    self.udp_sources.append(source[0])
                 sock.sendto(str(family).encode(), source)
 
     def _answer(self, conn: socket.socket, family: int, site: str, peer: Tuple[Any, ...], test: str) -> None:
@@ -243,9 +251,9 @@ class Env:
         self.resolver = resolver
         self.proxies: List[px.Proxy] = []
 
-    def proxy(self, kind: str, host: str = LOOP4, allow: Tuple[Any, ...] = (), **options: Any) -> px.Proxy:
+    def proxy(self, kind: str, host: str = LOOP4, allow: Tuple[Any, ...] = (), declared_exits: Optional[Dict[int, str]] = None, proxy_type: Any = px.Proxy, **options: Any) -> px.Proxy:
         config = px.ProxyConfig(name="%s-%d" % (kind, len(self.proxies)), kind=kind, host=host, port=0, **options)
-        started = px.Proxy(config, self.resolver, self.records, allow)
+        started = proxy_type(config, self.resolver, self.records, allow, declared_exits=declared_exits)
         started.start()
         self.proxies.append(started)
         return started
@@ -467,6 +475,31 @@ def test_a_first_family_that_cannot_connect_falls_back_to_the_other(env, sites):
     records = env.records.of(proxy)
     assert (status, body) == (200, "4"), "the IPv6 address is first and refused, the IPv4 one must serve: status %s, body %r, records %s" % (status, body, records)
     assert records[0]["family"] == 4 and records[0]["outcome"] == px.OK, "the record must say IPv4: %s" % records
+
+
+@pytest.mark.parametrize("kind", [px.HTTP, px.SOCKS5])
+def test_the_relay_of_a_proxy_has_tcp_nodelay_on_the_socket_it_accepted_and_on_the_one_it_opened(env, sites, monkeypatch, kind):
+    """The relay of the lab is traversed by our browser only (retail runs without it), so its two sockets must not keep Nagle's algorithm: Squid, nginx and a Go proxy set TCP_NODELAY on both (see
+    ``_tcp_nodelay``). Read by value, on the sockets the proxy hands to ``relay``: the one it accepted from the client and the one it opened to the site."""
+    seen: List[Tuple[int, int]] = []
+    real = px.relay
+
+    def spy(a: socket.socket, b: socket.socket, stop: socket.socket) -> None:
+        seen.append((a.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY), b.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)))
+        real(a, b, stop)
+
+    monkeypatch.setattr(px, "relay", spy)
+    proxy = env.proxy(kind)
+    if kind == px.HTTP:
+        status, body = http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port))
+        worked = (status, body) == (200, "4")
+    else:
+        code, body = socks5_get(proxy, 1, LOOP4, sites.tcp_port)
+        worked = (code, body) == (0, "4")
+    assert worked and len(seen) == 1, "the tunnel through the %s proxy did not carry the request through one relay: %d relays, body %r" % (kind, len(seen), body)
+    accepted, opened = seen[0]
+    kept = ["the socket it %s with TCP_NODELAY %d" % (what, value) for what, value in (("ACCEPTED from the client", accepted), ("OPENED to the site", opened)) if value == 0]
+    assert not kept, "the %s proxy relays on %s (0 is Nagle's algorithm on)" % (kind, " and on ".join(kept))
 
 
 @pytest.mark.parametrize("atyp, host", [(1, LOOP4), (3, DUAL), (4, LOOP6)])
@@ -993,6 +1026,173 @@ def test_h2_is_an_option_of_an_https_proxy_only():
     assert px.ProxyConfig.from_dict({"name": "a", "type": "https", "host": LOOP4, "cert": "c", "key": "k", "h2": True}).h2 is True
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------------------- connect_ports (the default rule of Squid)
+
+def _port_refusals(env, proxy):
+    return [r for r in env.records.of(proxy) if r["outcome"] == px.PORT_NOT_ALLOWED]
+
+
+def test_a_proxy_with_connect_ports_serves_the_port_it_lists_and_refuses_the_others_with_403(env, sites):
+    proxy = env.proxy(px.HTTP, connect_ports=(sites.tcp_port,))
+    refusing = env.proxy(px.HTTP, connect_ports=(443,))
+    status, body = http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port))
+    assert (status, body) == (200, "4"), "the port the list holds must be served: status %s, body %r" % (status, body)
+    mark = len(sites.heads)
+    status, body = http_connect(refusing, "%s:%d" % (LOOP4, sites.tcp_port))
+    status80, _ = http_connect(refusing, "%s:80" % LOOP4)
+    assert (status, body, status80) == (403, None, 403), "a port outside the list must get 403, got %s and %s for :80" % (status, status80)
+    assert len(sites.heads) == mark, "a refused CONNECT must not reach a site"
+    records = _port_refusals(env, refusing)
+    assert [(r["command"], r["form"], r["port"], r["status"], r["target"], r["family"]) for r in records] == [
+        ("CONNECT", "connect", sites.tcp_port, 403, LOOP4, None), ("CONNECT", "connect", 80, 403, LOOP4, None)], "the refusals are recorded: %s" % env.records.of(refusing)
+    assert not _port_refusals(env, proxy), "the proxy that lists the port refused nothing: %s" % env.records.of(proxy)
+
+
+def test_the_port_of_a_connect_is_checked_before_the_credentials_as_squid_does(env, sites):
+    proxy = env.proxy(px.HTTP, user="u", password="p", connect_ports=(443,))
+    status, _ = http_connect(proxy, "%s:80" % LOOP4)
+    assert status == 403 and len(_port_refusals(env, proxy)) == 1, "a refused port must be 403 even without credentials, got %s" % status
+    status, _ = http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port))
+    assert status == 403, "the credentials do not open a port outside the list, got %s" % status
+
+
+def test_the_name_in_a_refused_connect_is_recorded_as_a_name_and_an_address_outside_the_lab_is_not_written(env):
+    proxy = env.proxy(px.HTTP, connect_ports=(443,))
+    http_connect(proxy, "%s:80" % DUAL)
+    http_connect(proxy, "%s:80" % OUTSIDE4)
+    named, hidden = _port_refusals(env, proxy)
+    assert (named["target_kind"], named["target"], hidden["target"]) == ("name", DUAL, None), "the records of the refusals: %s" % env.records.of(proxy)
+    assert OUTSIDE4 not in json.dumps(env.records.of(proxy)), "an address outside the lab must never be written in the record"
+
+
+def test_without_connect_ports_a_connect_to_any_port_is_dialled_as_before(env, sites):
+    proxy = env.proxy(px.HTTP)
+    explicit_null = env.proxy(px.HTTP, connect_ports=None)
+    for each in (proxy, explicit_null):
+        status, body = http_connect(each, "%s:%d" % (LOOP4, sites.tcp_port))
+        assert (status, body) == (200, "4"), "no limit of ports: status %s, body %r" % (status, body)
+        http_connect(each, "%s:80" % LOOP4)
+        assert not _port_refusals(env, each), "a proxy with no list must not refuse a port: %s" % env.records.of(each)
+        assert [r["port"] for r in env.records.of(each)] == [sites.tcp_port, 80], "the CONNECT to :80 was dialled (and is recorded as the dial says): %s" % env.records.of(each)
+
+
+def test_an_absolute_form_request_is_not_limited_by_connect_ports(env, sites):
+    proxy = env.proxy(px.HTTP, connect_ports=(443,))
+    status, body = http_absolute(proxy, url_of("lit4", sites))
+    record = env.records.of(proxy)[0]
+    assert (status, body) == (200, "4"), "an absolute-form GET to a port outside the list: status %s, body %r" % (status, body)
+    assert (record["command"], record["form"], record["outcome"]) == ("GET", "absolute", px.OK), "the record of the GET: %s" % record
+
+
+def test_an_https_proxy_limits_the_ports_of_a_connect_in_http_1_1_and_in_h2(env, sites, certificate):
+    cert, key = certificate
+    proxy = env.proxy(px.HTTPS, cert=str(cert), key=str(key), h2=True, connect_ports=(sites.tcp_port,))
+    refusing = env.proxy(px.HTTPS, cert=str(cert), key=str(key), h2=True, connect_ports=(443,))
+    target = "%s:%d" % (LOOP4, sites.tcp_port)
+    assert http_connect(proxy, target, cafile=cert) == (200, "4"), "HTTP/1.1 over TLS, a listed port"
+    assert h2_connect(proxy, target, cert) == (200, "4"), "h2, a listed port"
+    mark = len(sites.heads)
+    assert http_connect(refusing, target, cafile=cert) == (403, None), "HTTP/1.1 over TLS, a port outside the list"
+    assert h2_connect(refusing, target, cert) == (403, ""), "h2, a port outside the list"
+    assert h2_connect(refusing, "%s:80" % LOOP4, cert) == (403, ""), "h2, :80"
+    assert len(sites.heads) == mark, "a refused CONNECT must not reach a site"
+    seen = [(r["form"], r["command"], r["port"], r["status"], r.get("authority")) for r in _port_refusals(env, refusing)]
+    assert seen == [("connect", "CONNECT", sites.tcp_port, 403, None), ("h2", "CONNECT", sites.tcp_port, 403, target), ("h2", "CONNECT", 80, 403, "%s:80" % LOOP4)], "the refusals of the https proxy: %s" % env.records.of(refusing)
+    assert not _port_refusals(env, proxy), "the proxy that lists the port refused nothing: %s" % env.records.of(proxy)
+
+
+def test_connect_ports_is_an_option_of_http_and_https_proxies_only_and_must_be_ports():
+    for kind in ("socks5", "socks4"):
+        with pytest.raises(ValueError, match="connect_ports"):
+            px.ProxyConfig.from_dict({"name": "a", "type": kind, "host": LOOP4, "connect_ports": [443]})
+    for bad in ([0], [70000], ["443"], [True], 443):
+        with pytest.raises(ValueError, match="connect_ports"):
+            px.ProxyConfig.from_dict({"name": "a", "type": "http", "host": LOOP4, "connect_ports": bad})
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "http", "host": LOOP4, "connect_ports": [443, 8443]}).connect_ports == (443, 8443)
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "http", "host": LOOP4, "connect_ports": None}).connect_ports is None
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "socks5", "host": LOOP4}).connect_ports is None
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- names_only (a proxy that resolves every name itself and refuses an address)
+
+def _literal_refusals(env, proxy):
+    return [r for r in env.records.of(proxy) if r["outcome"] == px.LITERAL_REFUSED]
+
+
+def test_a_names_only_socks5_proxy_refuses_an_address_with_reply_2_and_serves_a_name_the_lab_resolves(env, sites):
+    proxy = env.proxy(px.SOCKS5, policy=px.V4, udp=px.UDP_NONE, names_only=True)
+    mark = len(sites.heads)
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (2, None), "an IPv4 address (ATYP 1) must get reply 2 (connection not allowed by ruleset)"
+    assert socks5_get(proxy, 4, LOOP6, sites.tcp_port) == (2, None), "an IPv6 address (ATYP 4) must get reply 2"
+    assert len(sites.heads) == mark, "a refused CONNECT must not reach a site"
+    assert socks5_get(proxy, 3, DUAL, sites.tcp_port) == (0, "4"), "a name (ATYP 3) is resolved by the resolver of the lab and served, over the family of the policy"
+    assert [(r["command"], r["atyp"], r["target_kind"], r["target"], r["outcome"]) for r in env.records.of(proxy)] == [
+        ("CONNECT", 1, "lit4", LOOP4, px.LITERAL_REFUSED), ("CONNECT", 4, "lit6", LOOP6, px.LITERAL_REFUSED), ("CONNECT", 3, "name", DUAL, px.OK)], env.records.of(proxy)
+
+
+def test_a_names_only_socks5_proxy_refuses_an_address_written_as_a_name_with_reply_2(env, sites):
+    """Retail Firefox with remote DNS sends a literal destination as a name: nsSOCKSIOLayer.cpp, ``nsSOCKSSocketInfo::WriteV5ConnectRequest``, writes address type 3 (ATYP 3) with the destination host whatever it is, an IP
+    literal too. A proxy that takes names only refuses an address in every form, so an ATYP 3 that carries a literal gets reply 2 and no site is reached (the cell ``names-only-literal`` found retail loading the IPv4 literal
+    through the proxy of the lab: the proxy tunnelled an address). A real name in ATYP 3 is still served."""
+    proxy = env.proxy(px.SOCKS5, policy=px.V4, udp=px.UDP_NONE, names_only=True)
+    mark = len(sites.heads)
+    assert socks5_get(proxy, 3, LOOP4, sites.tcp_port) == (2, None), "an IPv4 literal written as a name (ATYP 3) must get reply 2 (connection not allowed by ruleset)"
+    assert socks5_get(proxy, 3, LOOP6, sites.tcp_port) == (2, None), "an IPv6 literal written as a name (ATYP 3) must get reply 2"
+    assert len(sites.heads) == mark, "a refused CONNECT must not reach a site"
+    assert socks5_get(proxy, 3, DUAL, sites.tcp_port) == (0, "4"), "a real name (ATYP 3) is still resolved by the resolver of the lab and served"
+    assert [(r["command"], r["atyp"], r["target_kind"], r["target"], r["outcome"]) for r in env.records.of(proxy)] == [
+        ("CONNECT", 3, "lit4", LOOP4, px.LITERAL_REFUSED), ("CONNECT", 3, "lit6", LOOP6, px.LITERAL_REFUSED), ("CONNECT", 3, "name", DUAL, px.OK)], env.records.of(proxy)
+
+
+def test_a_names_only_socks5_proxy_carries_no_udp_and_refuses_it_with_reply_2_where_one_that_does_not_take_names_only_says_7_and_an_address_outside_the_lab_is_not_written(env):
+    proxy = env.proxy(px.SOCKS5, udp=px.UDP_NONE, names_only=True)
+    reply = socks5_request(proxy, 3, 1, LOOP4, 0)
+    reply.sock.close()
+    assert reply.rep == 2, "UDP ASSOCIATE is refused with reply 2 (connection not allowed by ruleset), the answer of a provider that takes names only on its endpoint without UDP: reply %s" % reply.rep
+    plain = env.proxy(px.SOCKS5, udp=px.UDP_NONE)
+    reply = socks5_request(plain, 3, 1, LOOP4, 0)
+    reply.sock.close()
+    assert reply.rep == 7, "a proxy with udp none that does not take names only still refuses UDP ASSOCIATE with reply 7: reply %s" % reply.rep
+    refused = env.records.wait_for(proxy, "the refused association", command="UDP_ASSOCIATE", outcome=px.UDP_REFUSED)
+    assert refused["udp"] == px.UDP_NONE, "the record is the one of every refused association: %s" % refused
+    socks5_get(proxy, 1, OUTSIDE4, 443)
+    assert OUTSIDE4 not in json.dumps(env.records.of(proxy)), "an address outside the lab must never be written in the record"
+    assert [r["target"] for r in _literal_refusals(env, proxy)] == [None]
+
+
+def test_a_names_only_http_proxy_refuses_a_connect_to_an_address_with_403_and_serves_a_connect_to_a_name(env, sites):
+    proxy = env.proxy(px.HTTP, policy=px.V4, names_only=True)
+    mark = len(sites.heads)
+    assert http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port)) == (403, None), "a CONNECT to an IPv4 literal must get 403"
+    assert http_connect(proxy, "[%s]:%d" % (LOOP6, sites.tcp_port)) == (403, None), "a CONNECT to an IPv6 literal must get 403"
+    assert len(sites.heads) == mark, "a refused CONNECT must not reach a site"
+    assert http_connect(proxy, "%s:%d" % (DUAL, sites.tcp_port)) == (200, "4"), "a CONNECT to a name is resolved by the resolver of the lab and served"
+    assert [(r["command"], r["form"], r["target_kind"], r["target"], r["status"] if r["outcome"] == px.LITERAL_REFUSED else None, r["outcome"]) for r in env.records.of(proxy)] == [
+        ("CONNECT", "connect", "lit4", LOOP4, 403, px.LITERAL_REFUSED), ("CONNECT", "connect", "lit6", LOOP6, 403, px.LITERAL_REFUSED), ("CONNECT", "connect", "name", DUAL, None, px.OK)], env.records.of(proxy)
+
+
+def test_a_names_only_http_proxy_serves_an_absolute_form_request_as_every_http_proxy_of_the_lab_does(env, sites):
+    proxy = env.proxy(px.HTTP, names_only=True)
+    status, body = http_absolute(proxy, url_of("lit4", sites))
+    assert (status, body) == (200, "4") and not _literal_refusals(env, proxy), "only a CONNECT to an address is refused: %s" % env.records.of(proxy)
+
+
+def test_without_names_only_an_address_is_served_by_every_kind_of_proxy_as_before(env, sites):
+    assert socks5_get(env.proxy(px.SOCKS5), 1, LOOP4, sites.tcp_port) == (0, "4")
+    plain = env.proxy(px.HTTP)
+    assert http_connect(plain, "%s:%d" % (LOOP4, sites.tcp_port)) == (200, "4")
+    assert not _literal_refusals(env, plain)
+
+
+def test_names_only_is_an_option_of_http_and_socks5_proxies_only_and_is_read_from_a_configuration():
+    for kind, extra in (("https", {"cert": "c", "key": "k"}), ("socks4", {})):
+        with pytest.raises(ValueError, match="names_only"):
+            px.ProxyConfig.from_dict({"name": "a", "type": kind, "host": LOOP4, "names_only": True, **extra})
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "socks5", "host": LOOP4, "names_only": True}).names_only is True
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "http", "host": LOOP4, "names_only": True}).names_only is True
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "socks5", "host": LOOP4}).names_only is False
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- configuration, closing, command line
 
 def test_a_config_with_a_mistake_is_refused_with_the_mistake_named(tmp_path):
@@ -1060,3 +1260,603 @@ class _Remote:
 
     def __init__(self, port: int) -> None:
         self.port = port
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a double with a state is new for each run
+
+class FirstConnectRefused(px.Proxy):
+    """A double with a state, as the classes of the catalogue have: the first CONNECT of the instance is answered with REP 5 (``reply_after``), the ones after it are served. ``reset_state`` gives back what a new
+    instance has, so the first CONNECT of the next run is refused again."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._first_done = False
+
+    def decide_connect(self, host: str, port: int, family: Optional[int], order: int) -> px.ConnectDecision:
+        first, self._first_done = not self._first_done, True
+        return px.reply_after(0x05) if first else px.SERVE_NOW
+
+    def reset_state(self) -> None:
+        self._first_done = False
+
+
+class AlwaysRefuses(px.Proxy):
+    """Every CONNECT is answered with REP 5 and recorded with its ``order``: what the record says of the count of the CONNECTs of the proxy."""
+
+    def decide_connect(self, host: str, port: int, family: Optional[int], order: int) -> px.ConnectDecision:
+        return px.reply_after(0x05)
+
+
+class ServesAfterAWait(px.Proxy):
+    """Every CONNECT is served after a wait of 1 ms: the class declares the wait, the test reads it from the record."""
+
+    def decide_connect(self, host: str, port: int, family: Optional[int], order: int) -> px.ConnectDecision:
+        return px.serve_after(1)
+
+
+class Doubles:
+    """Started proxies of any class on the fake resolver, one record for all; each is stopped after the test and must leave no thread."""
+
+    def __init__(self) -> None:
+        self.records = Records()
+        self.proxies: List[px.Proxy] = []
+
+    def make(self, klass: type, kind: str = px.SOCKS5) -> px.Proxy:
+        proxy = klass(px.ProxyConfig(name="%s-%d" % (kind, len(self.proxies)), kind=kind, host=LOOP4, port=0), resolve, self.records)
+        proxy.start()
+        self.proxies.append(proxy)
+        return proxy
+
+
+@pytest.fixture
+def doubles(sites):
+    made = Doubles()
+    yield made
+    survivors: List[str] = []
+    for proxy in made.proxies:
+        survivors += proxy.stop()
+    assert not survivors, "proxies left threads alive after stop: %s" % survivors
+
+
+def connects_of(records: Records) -> List[Tuple[str, Optional[int]]]:
+    """(outcome, order) of each CONNECT the proxies recorded, in the order they were recorded; the order is None where the record has none (a CONNECT that was served)."""
+    return [(r["outcome"], r.get("order")) for r in records.all() if r["command"] == "CONNECT"]
+
+
+class Served:
+    """``px.serve`` as the command line runs it, in a thread of the test: its commands are the lines the test gives (what the standard input of the process is), its answers the lines it would print. Every wait is on a
+    line or on the announcement; ``DEAD_MAN`` only turns a process that is stuck into a failure."""
+
+    def __init__(self, klass: type, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(px, "proxy_type", lambda name: klass)
+        self.records = Records()
+        self.answers: "queue.Queue[str]" = queue.Queue()
+        self.port = 0
+        self.exit_code: Optional[int] = None
+        self._lines: "queue.Queue[Optional[str]]" = queue.Queue()
+        self._stopped = threading.Event()
+        self._announced = threading.Event()
+        config = px.ProxyConfig(name="double", kind=px.SOCKS5, host=LOOP4, port=0)
+        self._thread = threading.Thread(target=self._run, args=([config],), name="served-proxies", daemon=True)
+
+    def _announce(self, ports: Dict[str, Any]) -> None:
+        self.port = ports["ports"]["double"]["port"]
+        self._announced.set()
+
+    def _commands(self):
+        while True:
+            line = self._lines.get()
+            if line is None:
+                return
+            yield line
+
+    def _run(self, configs: List[px.ProxyConfig]) -> None:
+        self.exit_code = px.serve(configs, resolve, self.records, self._stopped, self._announce, (), self._commands(), self.answers.put)
+
+    def start(self) -> None:
+        self._thread.start()
+        if not self._announced.wait(DEAD_MAN):
+            pytest.fail("serve did not announce its proxies in %.0f s" % DEAD_MAN)
+
+    def send(self, line: str) -> None:
+        self._lines.put(line)
+
+    def next_answer(self) -> str:
+        try:
+            return self.answers.get(timeout=DEAD_MAN)
+        except queue.Empty:
+            pytest.fail("the process printed no answer in %.0f s" % DEAD_MAN)
+
+    def reset(self) -> str:
+        self.send(lab.RESET_COMMAND)
+        return self.next_answer()
+
+    def end_input(self) -> None:
+        self._lines.put(None)
+
+    def stop(self) -> None:
+        self._stopped.set()
+        self.end_input()
+        self._thread.join(DEAD_MAN * 3)
+
+
+@pytest.fixture
+def served(sites, monkeypatch):
+    made: List[Served] = []
+
+    def make(klass: type) -> Served:
+        process = Served(klass, monkeypatch)
+        process.start()
+        made.append(process)
+        return process
+
+    yield make
+    for process in made:
+        process.stop()
+        assert not process._thread.is_alive() and process.exit_code == 0, "serve did not close cleanly after the signal (exit %r)" % process.exit_code
+
+
+def test_two_legs_in_a_row_on_the_same_instance_see_the_same_first_answer(sites, served):
+    """The retail run and the run of ours are made on the same instance of a double: without a reset the first CONNECT of the second run would be served, and the two would not be given the same stimulus."""
+    process = served(FirstConnectRefused)
+    proxy = _Remote(process.port)
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (5, None), "leg 1: the first CONNECT of the instance gets the answer of the class"
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4"), "leg 1: the second is served"
+    assert process.reset() == lab.RESET_LINE, "the lab's command is answered with its line"
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (5, None), "leg 2: the first CONNECT gets the same answer as the first of leg 1"
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4"), "leg 2: the second is served"
+    assert connects_of(process.records) == [(px.SCRIPTED_REPLY, 1), (px.OK, None), (px.SCRIPTED_REPLY, 1), (px.OK, None)], "the record of the first CONNECT of each leg has order 1, as the record of a new instance has"
+
+
+def test_begin_run_puts_the_count_of_the_connects_back_to_zero(doubles):
+    proxy = doubles.make(AlwaysRefuses)
+
+    def refused() -> int:
+        reply = socks5_request(proxy, 1, 1, LOOP4, 9)
+        reply.sock.close()
+        return reply.rep
+
+    assert [refused(), refused()] == [5, 5]
+    proxy.begin_run()
+    assert refused() == 5
+    assert [order for _outcome, order in connects_of(doubles.records)] == [1, 2, 1], "the first CONNECT after begin_run is the first one again"
+
+
+def test_the_reset_command_resets_every_proxy_and_is_answered_after_the_last_one():
+    class Stub:
+        def __init__(self) -> None:
+            self.begun = 0
+
+        def begin_run(self) -> None:
+            self.begun += 1
+
+    stubs = [Stub(), Stub(), Stub()]
+    said: List[Tuple[str, List[int]]] = []
+    px.read_commands(stubs, ["noise", lab.RESET_COMMAND, lab.RESET_LINE, "", lab.RESET_COMMAND + "\r"], lambda line: said.append((line, [stub.begun for stub in stubs])))
+    assert said == [(lab.RESET_LINE, [1, 1, 1]), (lab.RESET_LINE, [2, 2, 2])], "each command is answered once, when every proxy has been reset; the other lines (the answer line too) are ignored"
+
+
+def test_an_unknown_line_is_ignored_and_the_end_of_the_input_stops_nothing(sites, served):
+    process = served(FirstConnectRefused)
+    process.send("hello")
+    process.send("")
+    assert process.reset() == lab.RESET_LINE, "the first answer is the one of the reset: the other lines were not answered"
+    process.end_input()
+    assert process.answers.empty(), "nothing else was printed"
+    assert socks5_get(_Remote(process.port), 1, LOOP4, sites.tcp_port) == (5, None), "the proxies serve after the end of the input"
+
+
+def test_the_serve_command_reads_reset_on_its_standard_input_answers_it_and_goes_on_when_the_input_ends(tmp_path, sites):
+    config, ports, log, errors = tmp_path / "config.json", tmp_path / "ports.json", tmp_path / "log.jsonl", tmp_path / "stderr.txt"
+    config.write_text(json.dumps([{"name": "web", "type": "http", "host": LOOP4, "port": 0}]), encoding="utf-8")
+    argv = [sys.executable, str(Path(px.__file__)), "serve", "--config", str(config), "--dns", LOOP4, "--dns-port", "9", "--log", str(log), "--ports-file", str(ports)]
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    with open(errors, "w", encoding="utf-8") as stderr:
+        process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True, creationflags=flags)
+    try:
+        lines = lab.LineReader(process)
+        assert lines.wait(lab.READY_LINE, DEAD_MAN * 3), "the command did not print %s (exit %r): %s" % (lab.READY_LINE, process.poll(), errors.read_text(encoding="utf-8")[-800:])
+        process.stdin.write("noise\n" + lab.RESET_COMMAND + "\n")
+        process.stdin.flush()
+        assert lines.wait(lab.RESET_LINE, DEAD_MAN * 3), "the command did not print %s after %s (exit %r): %s" % (lab.RESET_LINE, lab.RESET_COMMAND, process.poll(), errors.read_text(encoding="utf-8")[-800:])
+        process.stdin.close()
+        port = json.loads(ports.read_text(encoding="utf-8"))["ports"]["web"]["port"]
+        assert http_connect(_Remote(port), "%s:%d" % (LOOP4, sites.tcp_port)) == (200, "4"), "the proxy serves after the end of its standard input"
+        process.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGTERM)
+        try:
+            exit_code = process.wait(DEAD_MAN * 3)
+        except subprocess.TimeoutExpired:
+            pytest.fail("the command did not close on the signal in %.0f s: %s" % (DEAD_MAN * 3, errors.read_text(encoding="utf-8")[-800:]))
+        assert exit_code == 0, "the command must close cleanly on the signal (exit 0), exit %r: %s" % (exit_code, errors.read_text(encoding="utf-8")[-800:])
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+@pytest.mark.parametrize("kind", [px.SOCKS5, px.HTTP])
+def test_a_connect_served_after_a_wait_records_the_wait_and_one_served_at_once_does_not(doubles, sites, kind):
+    late, plain = doubles.make(ServesAfterAWait, kind), doubles.make(px.Proxy, kind)
+    target = "%s:%d" % (LOOP4, sites.tcp_port)
+    for proxy in (late, plain):
+        got = http_connect(proxy, target) if kind == px.HTTP else socks5_get(proxy, 1, LOOP4, sites.tcp_port)
+        assert got == (200 if kind == px.HTTP else 0, "4"), "the CONNECT is served through the double"
+    served_late, served_plain = doubles.records.of(late), doubles.records.of(plain)
+    assert [(r["outcome"], r.get("delay_ms")) for r in served_late if r["command"] == "CONNECT"] == [(px.OK, 1)], "the CONNECT the class served after a wait says how long it waited"
+    assert [r for r in served_plain if r["command"] == "CONNECT" and "delay_ms" in r] == [], "the record of a CONNECT served at once has no delay_ms"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the lab asks a process of proxies to reset
+
+#: A stand-in for the process of the proxies: READY, then ``RESET`` for each line ``reset``; with ``quiet`` it reads and says nothing.
+RESETTER = "import sys\nprint('READY', flush=True)\nfor line in sys.stdin:\n    if line.strip() == 'reset' and not %s:\n        print('RESET', flush=True)\n"
+
+
+def test_a_server_started_to_reset_answers_each_command_and_is_closed_without_being_asked_to_flush(tmp_path):
+    server = lab.ServerProcess("resetter", [sys.executable, "-c", RESETTER % "False"], tmp_path, resettable=True)
+    server.start(DEAD_MAN)
+    try:
+        server.reset(DEAD_MAN)
+        server.reset(DEAD_MAN)
+        with pytest.raises(lab.LabError, match="was not started to flush its log"):
+            server.flush(DEAD_MAN)
+    finally:
+        server.stop()      # it is not asked to flush: this process does not know the command, and the wait for FLUSHED would be the whole of FLUSH_DEADLINE
+    assert server.process is None
+
+
+def test_a_reset_that_is_not_answered_is_a_lab_error_that_names_the_server_and_the_line(tmp_path):
+    server = lab.ServerProcess("quiet-proxies", [sys.executable, "-c", RESETTER % "True"], tmp_path, resettable=True)
+    server.start(DEAD_MAN)
+    try:
+        with pytest.raises(lab.LabError) as raised:
+            server.reset(1.0)      # the guard of a server that is stuck, here made short on purpose
+    finally:
+        server.stop()
+    assert "the quiet-proxies server did not print %s after %s" % (lab.RESET_LINE, lab.RESET_COMMAND) in str(raised.value), str(raised.value)
+
+
+def test_a_server_that_was_not_started_to_reset_refuses_the_command(tmp_path):
+    server = lab.ServerProcess("echo", [sys.executable, "-c", "print('READY', flush=True)"], tmp_path)
+    with pytest.raises(lab.LabError, match="was not started to reset its proxies"):
+        server.reset(1.0)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- one proxy at several addresses
+
+LOOP4_B, LOOP4_C = lab.v4(127, 0, 0, 2), lab.v4(127, 0, 0, 3)
+
+
+def test_a_proxy_listens_at_every_address_of_also_listen_at_the_one_port_and_serves_and_records_the_same_at_each(env, sites):
+    """The host name of a gateway that has several addresses: each reaches the same proxy, at the port it announced."""
+    proxy = env.proxy(px.SOCKS5, policy=px.V4, also_listen=(LOOP4_B, LOOP4_C))
+    assert proxy.port > 0
+    for via in (LOOP4, LOOP4_B, LOOP4_C):
+        assert socks5_get(proxy, 3, V4ONLY, sites.tcp_port, via=via) == (0, "4"), "the CONNECT that arrived at %s was served" % via
+    connects = [r for r in env.records.of(proxy) if r["command"] == "CONNECT"]
+    assert [r["outcome"] for r in connects] == [px.OK] * 3 and {r["target"] for r in connects} == {V4ONLY} and {r["port"] for r in connects} == {sites.tcp_port}
+
+
+PORT_PROBE_ATTEMPTS = 20
+
+
+def _a_port_free_at_the_first_address_and_held_at_the_second() -> Tuple[socket.socket, socket.socket, int]:
+    """Return (probe, holder, port): the port is held at LOOP4_B by the listening holder and kept free at LOOP4 by the probe.
+
+    The port must be free at the first address and taken at the second one when the proxy starts, or the first bind fails
+    for another reason than the one the test is about. The system picks the port at LOOP4 and the probe holds it there;
+    if another socket already has that port at LOOP4_B (the bind there fails with EADDRINUSE) the probe is closed and a
+    new one is tried, a counted number of times. Any other error, and a failure to bind the probe, is raised at once.
+    The caller closes the probe right before it starts the proxy, and the holder when it is done. A minimal window remains between that close and the bind of the proxy: a port given by the system can in principle be taken
+    by another process in it, and the test then fails with the bind error and not silently.
+    """
+    last: Optional[OSError] = None
+    for _attempt in range(PORT_PROBE_ATTEMPTS):
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind((LOOP4, 0))
+        except OSError:
+            probe.close()
+            holder.close()
+            raise
+        port = probe.getsockname()[1]
+        try:
+            holder.bind((LOOP4_B, port))
+            holder.listen(1)
+        except OSError as error:
+            probe.close()
+            holder.close()
+            if error.errno != errno.EADDRINUSE:
+                raise
+            last = error
+            continue
+        return probe, holder, port
+    pytest.fail("no port was free at %s and free to take at %s in %d tries, the last error was [%s] %s" % (LOOP4, LOOP4_B, PORT_PROBE_ATTEMPTS, last.errno if last else None, last))
+
+
+def test_a_port_taken_at_another_address_binds_the_whole_set_again_and_a_port_that_was_given_is_never_chosen_again(monkeypatch):
+    real = px.Proxy._bind_one
+    calls: List[Tuple[str, int]] = []
+
+    def taken_once(host: str, port: int) -> socket.socket:
+        calls.append((host, port))
+        if len(calls) == 2:
+            raise OSError(98, "the port the first socket got is taken at the second address")
+        if len(calls) == 3:
+            return real(host, second_pick)      # the pick of the system, a port known to be free at both addresses: the call is recorded with the port 0 it asked for
+        return real(host, port)
+
+    # The port the second pick gets is chosen here, free at both addresses (a pick of the system can be a port another socket holds at the second one, and the bind of the whole set would then be repeated a third time).
+    probe_pick, holder_pick, second_pick = _a_port_free_at_the_first_address_and_held_at_the_second()
+    probe_pick.close()
+    holder_pick.close()
+    monkeypatch.setattr(px.Proxy, "_bind_one", staticmethod(taken_once))
+    proxy = px.Proxy(px.ProxyConfig(name="n", kind=px.SOCKS5, host=LOOP4, port=0, also_listen=(LOOP4_B,)), resolve, None)
+    proxy.start()
+    try:
+        assert [host for host, _port in calls] == [LOOP4, LOOP4_B, LOOP4, LOOP4_B], "the whole set was bound again, from the first address"
+        assert calls[0][1] == calls[2][1] == 0 and calls[1][1] > 0 and calls[3][1] == proxy.port, "the system picked again, and the second address got the port of the new pick"
+        socket.create_connection((LOOP4_B, proxy.port), timeout=DEAD_MAN).close()
+    finally:
+        assert proxy.stop() == []
+    probe, holder, taken = _a_port_free_at_the_first_address_and_held_at_the_second()
+    try:
+        calls.clear()
+        monkeypatch.setattr(px.Proxy, "_bind_one", staticmethod(lambda host, port: (calls.append((host, port)), real(host, port))[1]))
+        probe.close()
+        with pytest.raises(OSError):
+            px.Proxy(px.ProxyConfig(name="n", kind=px.SOCKS5, host=LOOP4, port=taken, also_listen=(LOOP4_B,)), resolve, None).start()
+        assert calls == [(LOOP4, taken), (LOOP4_B, taken)], "a port the configuration gave is bound once and its failure is the error"
+        real(LOOP4, taken).close()      # the socket the first bind made is closed: the port is free at the first address again
+    finally:
+        probe.close()
+        holder.close()
+
+
+def test_the_addresses_a_proxy_also_listens_at_are_ip_literals_that_are_not_its_host_and_come_once():
+    base = {"name": "n", "type": "socks5", "host": LOOP4}
+    assert px.ProxyConfig.from_dict(base).also_listen == () and px.ProxyConfig.from_dict(dict(base, also_listen=None)).also_listen == ()
+    assert px.ProxyConfig.from_dict(dict(base, also_listen=[LOOP4_B, LOOP6])).also_listen == (LOOP4_B, LOOP6)
+    for bad in ([LOOP4], [LOOP4_B, LOOP4_B], ["not-an-address.test"], "127.0.0.2", [2]):
+        with pytest.raises(ValueError, match="also_listen"):
+            px.ProxyConfig.from_dict(dict(base, also_listen=bad))
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the order of arrival (seq), the mark, and a wait whose client went away
+
+#: A wait that nothing but an event ends (the client going away, the proxy closing): 10 minutes is the size of a wait no test lets run its course, never a pace.
+LONG_WAIT_MS = 600000
+
+
+def socks5_open(proxy: px.Proxy, atyp: int, host: str, port: int) -> socket.socket:
+    """A SOCKS5 CONNECT written and not answered: the socket, with the request sent, for a client that goes away before the proxy answers."""
+    sock = connect_to_proxy(proxy.port)
+    sock.sendall(b"\x05\x01\x00")
+    assert recv_exact(sock, 2) == b"\x05\x00", "the greeting was not answered with no authentication"
+    sock.sendall(bytes((5, 1, 0, atyp)) + address_bytes(atyp, host) + struct.pack(">H", port))
+    return sock
+
+
+def http_connect_open(proxy: px.Proxy, target: str) -> socket.socket:
+    """An HTTP CONNECT written and not answered."""
+    sock = connect_to_proxy(proxy.port)
+    sock.sendall(("CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n" % (target, target)).encode())
+    return sock
+
+
+class WaitsAtFirst(px.Proxy):
+    """A double whose first CONNECT waits (``action`` ``serve`` or ``reply``, ``LONG_WAIT_MS``) and says, with ``first_arrived``, that it reached the decision: the wait is for the client or for the closing, and the others are served at once."""
+
+    action = px.SERVE
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.first_arrived = threading.Event()
+
+    def decide_connect(self, host: str, port: int, family: Optional[int], order: int) -> px.ConnectDecision:
+        if order != 1:
+            return px.SERVE_NOW
+        self.first_arrived.set()
+        return px.serve_after(LONG_WAIT_MS) if self.action == px.SERVE else px.reply_after(502 if self.config.kind == px.HTTP else 0x05, LONG_WAIT_MS)
+
+
+class RepliesAtFirst(WaitsAtFirst):
+    action = px.REPLY
+
+
+def test_seq_is_the_order_of_arrival_even_when_the_records_are_written_in_another_order(doubles, sites):
+    """The first CONNECT waits and its client closes after the second was served: its record is written last and says it arrived first."""
+    proxy = doubles.make(WaitsAtFirst)
+    first = socks5_open(proxy, 1, LOOP4, sites.tcp_port)
+    try:
+        assert proxy.first_arrived.wait(DEAD_MAN), "the first CONNECT did not reach the decision in %.0f s" % DEAD_MAN
+        assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4"), "the second CONNECT is served at once"
+    finally:
+        first.close()
+    doubles.records.wait_for(proxy, "the CONNECT whose client went away", outcome=px.CLIENT_GONE)
+    connects = [r for r in doubles.records.of(proxy) if r["command"] == "CONNECT"]
+    assert [(r["outcome"], r["seq"]) for r in connects] == [(px.OK, 2), (px.CLIENT_GONE, 1)], "written in this order, with the number of their arrival: %s" % connects
+    assert [r["seq"] for r in sorted(connects, key=lambda r: r["seq"])] == [1, 2] and [r["outcome"] for r in sorted(connects, key=lambda r: r["seq"])] == [px.CLIENT_GONE, px.OK]
+
+
+def test_a_mark_separates_the_requests_before_it_from_the_ones_after_it(doubles, sites):
+    proxy = doubles.make(px.Proxy)
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    proxy.mark()
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    written = [(r["command"], r["seq"]) for r in doubles.records.of(proxy)]
+    assert written == [("CONNECT", 1), (px.MARK, 1), ("CONNECT", 2)], "the mark says how many requests had arrived when it was written: %s" % written
+    mark = doubles.records.of(proxy)[1]
+    assert (mark["proxy"], mark["outcome"]) == (proxy.config.name, px.MARKED), "the mark has the fields every record has: %s" % mark
+
+
+@pytest.mark.parametrize("action", [px.SERVE, px.REPLY])
+@pytest.mark.parametrize("kind", [px.SOCKS5, px.HTTP])
+def test_a_connect_that_waits_and_whose_client_goes_away_is_recorded_client_gone_and_never_dialled_or_answered(doubles, sites, kind, action):
+    proxy = doubles.make(WaitsAtFirst if action == px.SERVE else RepliesAtFirst, kind)
+    ends, heads = len(sites.ends()), len(sites.heads)
+    client = socks5_open(proxy, 1, LOOP4, sites.tcp_port) if kind == px.SOCKS5 else http_connect_open(proxy, "%s:%d" % (LOOP4, sites.tcp_port))
+    try:
+        assert proxy.first_arrived.wait(DEAD_MAN), "the CONNECT did not reach the decision in %.0f s" % DEAD_MAN
+    finally:
+        client.close()
+    record = doubles.records.wait_for(proxy, "the CONNECT whose client went away", outcome=px.CLIENT_GONE)
+    assert (record["command"], record["seq"], record["order"]) == ("CONNECT", 1, 1), record
+    assert [r["outcome"] for r in doubles.records.of(proxy)] == [px.CLIENT_GONE], "nothing else was recorded: no dial, no answer"
+    assert proxy.upstream_peers() == set() and len(sites.ends()) == ends and len(sites.heads) == heads, "the site was given no connection"
+
+
+def test_a_connect_that_waits_ends_when_the_proxy_stops_without_waiting_for_its_time(doubles, sites):
+    proxy = doubles.make(WaitsAtFirst)
+    client = socks5_open(proxy, 1, LOOP4, sites.tcp_port)
+    try:
+        assert proxy.first_arrived.wait(DEAD_MAN), "the CONNECT did not reach the decision in %.0f s" % DEAD_MAN
+        doubles.proxies.remove(proxy)      # stopped here, not by the fixture
+        assert proxy.stop() == [], "the thread of the waiting CONNECT ended with the proxy, long before its %d ms" % LONG_WAIT_MS
+    finally:
+        client.close()
+    assert doubles.records.of(proxy) == [], "a proxy that closes neither dials, nor answers, nor records the CONNECT that waited"
+
+
+def test_begin_run_puts_seq_back_to_zero(doubles, sites):
+    proxy = doubles.make(px.Proxy)
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    proxy.begin_run()
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    proxy.mark()
+    assert [r["seq"] for r in doubles.records.of(proxy)] == [1, 2, 1, 1], "the first request after begin_run is the first again, and the mark counts from it"
+
+
+def test_every_kind_of_request_to_a_proxy_carries_its_seq(env, sites):
+    web, tunnel = env.proxy(px.HTTP), env.proxy(px.SOCKS5)
+    assert http_connect(web, "%s:%d" % (LOOP4, sites.tcp_port)) == (200, "4")
+    assert http_absolute(web, url_of("lit4", sites)) == (200, "4")
+    assert socks5_get(tunnel, 1, LOOP4, sites.tcp_port) == (0, "4")
+    control = associate(tunnel, LOOP4)
+    control.sock.close()
+    env.records.wait_for(tunnel, "the end of the association", command="UDP_ASSOCIATE", outcome=px.CLOSED)
+    assert [(r["command"], r["seq"]) for r in env.records.of(web)] == [("CONNECT", 1), ("GET", 2)], "an HTTP CONNECT and a request of the absolute form"
+    assert [(r["command"], r["outcome"], r["seq"]) for r in env.records.of(tunnel)] == [("CONNECT", px.OK, 1), ("UDP_ASSOCIATE", px.OK, 2), ("UDP_ASSOCIATE", px.CLOSED, 2)], "a SOCKS5 CONNECT and a UDP ASSOCIATE (opened and closed: the one request)"
+
+
+def test_the_mark_command_makes_every_proxy_write_its_mark_and_is_answered_after_the_last_one():
+    class Stub:
+        def __init__(self) -> None:
+            self.marked = 0
+            self.begun = 0
+
+        def mark(self) -> None:
+            self.marked += 1
+
+        def begin_run(self) -> None:
+            self.begun += 1
+
+    stubs = [Stub(), Stub()]
+    said: List[Tuple[str, List[int], List[int]]] = []
+    px.read_commands(stubs, [lab.MARK_COMMAND, "noise", lab.MARK_LINE, lab.RESET_COMMAND, lab.MARK_COMMAND + "\r"], lambda line: said.append((line, [s.marked for s in stubs], [s.begun for s in stubs])))
+    assert said == [(lab.MARK_LINE, [1, 1], [0, 0]), (lab.RESET_LINE, [1, 1], [1, 1]), (lab.MARK_LINE, [2, 2], [1, 1])], "each command is answered once, after every proxy did it; the answer line itself is ignored"
+
+
+#: A stand-in for the process of the proxies: READY, then ``MARK`` for each line ``mark``.
+MARKER = "import sys\nprint('READY', flush=True)\nfor line in sys.stdin:\n    if line.strip() == 'mark':\n        print('MARK', flush=True)\n"
+
+
+def test_a_server_started_to_reset_answers_the_mark_command(tmp_path):
+    server = lab.ServerProcess("marker", [sys.executable, "-c", MARKER], tmp_path, resettable=True)
+    server.start(DEAD_MAN)
+    try:
+        server.mark(DEAD_MAN)
+        server.mark(DEAD_MAN)
+    finally:
+        server.stop()
+
+
+def test_a_server_that_was_not_started_to_reset_refuses_the_mark_command(tmp_path):
+    server = lab.ServerProcess("echo", [sys.executable, "-c", "print('READY', flush=True)"], tmp_path)
+    with pytest.raises(lab.LabError, match="was not started to mark its proxies"):
+        server.mark(1.0)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the exit of a host whose addresses are all local
+
+#: Two more addresses of the IPv4 loopback (all of 127/8 is the host's own, on Linux and on Windows): the exits the proxies are declared to have, other than the 127.0.0.1 the system would choose towards a site on 127.0.0.1.
+EXIT_A, EXIT_B = lab.v4(127, 0, 0, 2), lab.v4(127, 0, 0, 3)
+
+
+def _peers(proxy: px.Proxy) -> set:
+    """The addresses the sockets of ``proxy`` towards the sites were bound to on their own side: what a site sees as the address of the peer."""
+    return {address for address, _port in proxy.upstream_peers()}
+
+
+@pytest.mark.parametrize("kind", [px.SOCKS5, px.HTTP])
+def test_a_proxy_with_declared_exits_leaves_from_the_exit_of_the_family_it_dials_and_one_without_leaves_from_the_address_the_system_chooses(env, sites, kind):
+    declared, plain = env.proxy(kind, declared_exits={4: EXIT_A}), env.proxy(kind)
+    for proxy in (declared, plain):
+        got = http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port)) if kind == px.HTTP else socks5_get(proxy, 1, LOOP4, sites.tcp_port)
+        assert got == (200 if kind == px.HTTP else 0, "4"), "the CONNECT is served through the proxy"
+    assert _peers(declared) == {EXIT_A}, "the socket towards the site must be bound to the declared exit of IPv4: %s" % _peers(declared)
+    assert _peers(plain) == {LOOP4}, "without declared exits the system chooses (Linux): %s" % _peers(plain)
+
+
+def test_a_proxy_dialling_a_family_it_declares_no_exit_for_leaves_from_the_address_the_system_chooses(env, sites):
+    proxy = env.proxy(px.SOCKS5, declared_exits={4: EXIT_A})
+    assert socks5_get(proxy, 4, LOOP6, sites.tcp_port) == (0, "6")
+    assert _peers(proxy) == {LOOP6}, "no exit is declared for IPv6: the system chooses, the lab does not invent one: %s" % _peers(proxy)
+
+
+class _KeepsItsOwnExit(px.Proxy):
+    """A class of the catalogue that overrides ``exit_source`` (the exit that rotates, the exit that is fixed): its own wins over the declared exit of the host."""
+
+    def exit_source(self, family: int, address: str, port: int) -> Optional[str]:
+        return EXIT_B
+
+
+def test_a_class_that_overrides_exit_source_keeps_its_own_exit_whatever_the_host_declares(env, sites):
+    proxy = env.proxy(px.SOCKS5, declared_exits={4: EXIT_A}, proxy_type=_KeepsItsOwnExit)
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    assert _peers(proxy) == {EXIT_B}, "the class chooses its exit, the declared one is only the default: %s" % _peers(proxy)
+
+
+def test_the_udp_relay_of_a_proxy_with_declared_exits_sends_from_the_exit_of_the_family(env, sites):
+    proxy = env.proxy(px.SOCKS5, udp=px.UDP_BOTH, declared_exits={4: EXIT_A})
+    plain = env.proxy(px.SOCKS5, udp=px.UDP_BOTH)
+    seen = []
+    for each in (proxy, plain):
+        control = associate(each, LOOP4)
+        client = udp_client(LOOP4)
+        try:
+            client.sendto(udp_request(1, LOOP4, sites.udp_port), (control.host, control.port))
+            assert udp_answer(client.recvfrom(65535)[0])[2] == b"4", "the datagram reached the IPv4 site and came back"
+        finally:
+            client.close()
+            control.sock.close()
+        seen.append(sites.udp_sources[-1])
+    assert seen == [EXIT_A, LOOP4], "the site must read the declared exit as the source of the relay (and 127.0.0.1 where nothing is declared): %s" % seen
+
+
+def test_the_serve_command_takes_the_declared_exits_of_the_host(tmp_path, sites):
+    server, found = _serve_zone({DUAL: {"A": [LOOP4], "AAAA": [LOOP6]}})
+    config, ports, log, errors = tmp_path / "config.json", tmp_path / "ports.json", tmp_path / "log.jsonl", tmp_path / "stderr.txt"
+    config.write_text(json.dumps([{"name": "web", "type": "http", "host": LOOP4, "port": 0}]), encoding="utf-8")
+    argv = [sys.executable, str(Path(px.__file__)), "serve", "--config", str(config), "--dns", LOOP4, "--dns-port", str(found.port), "--log", str(log), "--ports-file", str(ports), "--declared-exits", EXIT_A]
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    with open(errors, "w", encoding="utf-8") as stderr:
+        process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=stderr, text=True, creationflags=flags)
+    try:
+        assert lab.wait_for_line(process, lab.READY_LINE, DEAD_MAN * 3), "the command did not print %s (exit %r): %s" % (lab.READY_LINE, process.poll(), errors.read_text(encoding="utf-8")[-800:])
+        known = set(sites.threads())
+        port = json.loads(ports.read_text(encoding="utf-8"))["ports"]["web"]["port"]
+        assert http_connect(_Remote(port), "%s:%d" % (LOOP4, sites.tcp_port)) == (200, "4")
+        for thread in [t for t in sites.threads() if t not in known]:
+            thread.join(DEAD_MAN)
+        peers = [end.peer[0] for end in sites.ends() if end.thread not in known]
+        assert peers == [EXIT_A], "the site must see the exit the command was given as the peer of the connection: %s" % peers
+        process.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGTERM)
+        assert process.wait(DEAD_MAN * 3) == 0, "the command must close cleanly on the signal: %s" % errors.read_text(encoding="utf-8")[-800:]
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        server.stop()

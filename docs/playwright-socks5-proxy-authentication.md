@@ -76,19 +76,20 @@ supported there, which is what the documentation says; the
 [trade-offs between a SOCKS5 and an HTTP proxy in the browser](socks5-vs-http-proxy-browser.md)
 are their own topic.
 
-**Configure the browser directly**, if the browser is Firefox. This is the route this
-project takes, and it is worth explaining because the mechanism is not obvious.
+**Give the credentials to the browser's own proxy layer**, if the browser is Firefox.
+This is the route this project takes, and it is worth explaining because the mechanism
+is not obvious.
 
 | Route | Works on | What it costs | Carries SOCKS5 credentials |
 |---|---|---|---|
 | Local relay that authenticates upstream | Every engine | A process and a port to supervise | Yes, at the relay |
 | HTTP proxy instead of SOCKS5 | Every engine | Needs an HTTP endpoint from your provider | Yes, on the documented path |
-| Firefox preferences directly | Firefox only | A patched proxy service (this project) | Yes, via the two added prefs |
+| The proxy sent to a patched Firefox | Firefox only | A patched engine (this project) | Yes, in the SOCKS5 handshake |
 
-## Doing it in Firefox preferences
+## Doing it in Firefox itself
 
 Firefox has its own proxy configuration, independent of whatever the automation layer
-passes, and it can be set through `firefox_user_prefs` at launch:
+passes, and in a stock Firefox it can be set through preferences:
 
 ```python
 prefs = {
@@ -104,13 +105,15 @@ That much is stock Firefox and it gives you an unauthenticated SOCKS5 connection
 
 The part that is missing from a stock build is the credentials. Firefox's proxy service
 reads the host, the port, the version and the DNS setting, and there is no supported
-preference on that path for a SOCKS username and password. This project adds two,
-`network.proxy.socks_username` and `network.proxy.socks_password`, and patches the
-proxy service to read them, which is why a SOCKS5 proxy with authentication works here
-without a relay in front of it.
+preference on that path for a SOCKS username and password. This project adds no
+preference for them. The proxy goes to the patched engine with one command of its
+automation protocol, `Browser.setBrowserProxy` (`Browser.setContextProxy` for a context
+with a proxy of its own), which carries the host, the port, the credentials and what the
+launch measured of the exit. The engine builds the proxy of the session from it and a
+SOCKS credential travels in the SOCKS handshake, which is why a SOCKS5 proxy with
+authentication works here without a relay in front of it.
 
-If you are using this package, none of the above is something you write. Pass the proxy
-and the scheme decides the path:
+If you are using this package, none of the above is something you write. Pass the proxy:
 
 ```python
 with InvisiblePlaywright(proxy={
@@ -121,13 +124,14 @@ with InvisiblePlaywright(proxy={
     ...
 ```
 
-A `socks5://` or `socks4://` server is translated into those preferences and goes
-through the engine. An `http://` or `https://` server is handed to Playwright, because
-that is the path where its own credential support is real.
+A `socks5://`, `socks4://`, `http://` or `https://` server goes to the engine in that
+command. The package writes no `network.proxy.*` preference to route the traffic or to
+authenticate; the credentials of an HTTP or HTTPS proxy are sent to it as a
+`Proxy-Authorization` header.
 
 ## The DNS half, which almost nobody mentions
 
-`network.proxy.socks_remote_dns` decides where hostnames are resolved.
+In a stock Firefox, `network.proxy.socks_remote_dns` decides where hostnames are resolved.
 
 With it off, your machine resolves every hostname locally and only then sends the
 connection through the proxy. The traffic is proxied. The DNS queries are not. Anyone
@@ -141,6 +145,10 @@ scheme rather than `socks5`, where the `h` is exactly this.
 
 It defaults to off. If you configure a SOCKS proxy by hand and skip this line, you have
 a leak that no leak test aimed at the browser will show you, which is the same blind spot [a WebRTC check has](webrtc-leak-proxy.md).
+
+This project does not set it. Behind a proxy passed to this package, the browser resolves
+each name itself with DNS-over-HTTPS that leaves through the proxy, so no name reaches
+your machine's resolver ([how that works](does-a-proxy-leak-dns-doh-explained.md)).
 
 ## Short answers to the questions that lead here
 
@@ -156,16 +164,17 @@ inside the browser and compare it with your own. Do not infer it from a page loa
 because a fall-through to a direct connection also loads pages.
 
 **Is there a workaround?** A local relay that authenticates upstream is the usual one
-and it works on every engine. Firefox can also be configured directly through
-preferences, which is what this project does.
+and it works on every engine. A patched Firefox can also be given the credentials
+directly, which is what this project does.
 
 **Does SOCKS4 support authentication?** Not in the username and password sense.
 SOCKS4a has a user field with no password, so if your provider requires real
 credentials you want SOCKS5 or HTTP.
 
 **Why does my DNS leak even though the proxy works?** Because SOCKS proxies resolve
-names locally unless you tell them not to. Set `network.proxy.socks_remote_dns` to true,
-or use `socks5h` outside the browser.
+names locally unless you tell them not to. In a stock Firefox, set
+`network.proxy.socks_remote_dns` to true, or use `socks5h` outside the browser. Behind a
+proxy passed to this package no name reaches the local resolver.
 
 ## Sources
 
@@ -187,9 +196,8 @@ or use `socks5h` outside the browser.
   "use proxy DNS when using SOCKS v5."
 - The `requests` library's own [documentation on SOCKS proxies](https://requests.readthedocs.io/en/latest/user/advanced/#socks),
   for the `socks5` versus `socks5h` scheme distinction referenced above.
-- This project's own patched Firefox proxy service and its two added preferences,
-  `network.proxy.socks_username` and `network.proxy.socks_password`, exercised directly rather than
-  through Playwright's own credential path.
+- This project's own patched Firefox, which receives the proxy and its credentials with the
+  `Browser.setBrowserProxy` command rather than through Playwright's own credential path.
 
 **See also:** [when the timezone does not match the proxy](timezone-proxy-mismatch.md),
 which is the other half of getting a proxied session to agree with itself, and

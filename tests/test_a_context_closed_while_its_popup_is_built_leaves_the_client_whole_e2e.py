@@ -20,6 +20,12 @@ What is measured, in-process (`InvisiblePlaywright`) and served (`launch_server`
 Cases: `race` (no hold, 40 rounds: the natural race of the dispose against the popup's build), `opener-held` and `context-held` (3 rounds
 each: the build is parked until the dispose, then goes on). Every wait is bounded and on an event; none is a verdict.
 
+In the held cases the context is closed only AFTER the hook says the popup's adoption thread is parked (`parked`, set in the hook of
+`_main_frame_unless_gone` just before it waits for the dispose): the adoption thread and the driver are two threads, and a close that
+wins the order makes the product leave in silence before the hold (it is right to: a popup whose context is gone is dropped), which the
+check of the holds would then call red. The wait for `parked` is a guard of the test (15 s, and the red says what the hooks saw), not an
+outcome; the check that every round was held stays as it was.
+
 Red on the server that builds the popup after the dispose: the held cases send the popup's `__create__` under the disposed context, or a
 Page initializer naming the disposed opener, and the oracle records it (the Python client raises on both).
 """
@@ -27,10 +33,12 @@ from __future__ import annotations
 
 import importlib
 import threading
+import time
 from http.server import BaseHTTPRequestHandler
 
 import pytest
 
+from _evidence_on_failure import FailureEvidence
 from _servers import LocalServer
 from _wire_oracle import WireOracle
 
@@ -83,6 +91,20 @@ def site():
         srv.server_close()
 
 
+class _Seen:
+    """What the hooks of the server saw, as the records ``FailureEvidence.note_records`` keeps (``lock``, ``records``): only read, never an input."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.records = []
+
+    def add(self, record):
+        record = dict(record, t=round(time.time(), 4), m=round(time.perf_counter(), 6), thread=threading.current_thread().name)
+        with self.lock:
+            self.records.append(record)
+        return record
+
+
 class _Round:
     """What the hooks know about one round: the popup's adoption, and the events the holds wait on."""
 
@@ -92,6 +114,7 @@ class _Round:
         self.context_guid = None
         self.target_id = None
         self.building = threading.Event()       # the popup's adoption started its build
+        self.parked = threading.Event()         # the popup's adoption thread is inside the hold of its main frame, about to wait (held cases)
         self.opener_gone = threading.Event()    # the opener PageDispatcher was disposed
         self.context_gone = threading.Event()   # the BrowserContextDispatcher was disposed
         self.finished = threading.Event()       # the popup's adoption thread ended
@@ -105,10 +128,12 @@ class _Rig:
         self.lock = threading.Lock()
         self.current = _Round("setup")
         self.rounds = {}                # adoption thread name -> its round
-        self.oracles = {}               # id(connection) -> (connection, kind, WireOracle)
+        self.oracles = {}               # connection -> (connection, kind, WireOracle)
         self.lines = []                 # (round label, text): every finding, in the order it was made
         self.held = 0
-        self.piped = set()              # id(connection) of the stock client's driver connection, which only carries the pipe
+        self.piped = set()              # the stock client's driver connection, which only carries the pipe
+        self.seen = _Seen()             # what the server's hooks read of its own state (a diagnostic: no verdict is made of it)
+        self.browsers = []              # the BrowserDispatcher(s) the hooks saw, to read their state when a round says it saw nothing
 
     def start_round(self, label):
         with self.lock:
@@ -126,17 +151,17 @@ class _Rig:
         def dispatch(conn, msg, *args, **kwargs):
             with rig.lock:
                 label = rig.current.label
-                entry = rig.oracles.get(id(conn))
+                entry = rig.oracles.get(conn)
                 if entry is None:
-                    entry = rig.oracles[id(conn)] = (conn, kind, WireOracle(known=("",)))
+                    entry = rig.oracles[conn] = (conn, kind, WireOracle(known=("",)))
                 oracle = entry[2]
                 before = len(oracle.problems)
                 fresh = []
                 if str(msg.get("guid") or "").startswith("jsonPipe@") or (msg.get("params") or {}).get("type") == "JsonPipe":
                     # The stock client's own driver connection carries the served browser's messages inside the events of a
                     # JsonPipe; the connection that holds them as objects is the second one, which is judged. Not this one.
-                    rig.piped.add(id(conn))
-                if id(conn) not in rig.piped:
+                    rig.piped.add(conn)
+                if conn not in rig.piped:
                     try:
                         oracle.feed(msg)
                     except Exception as exc:        # the oracle itself failed: it is a finding, never silence
@@ -163,11 +188,33 @@ class _Rig:
         adopt_target = server_mod.BrowserDispatcher._adopt_target
         main_frame = server_mod.PageDispatcher._main_frame_unless_gone
         dispose = Dispatcher.dispose
+        route_event = server_mod.BrowserDispatcher._route_browser_event
 
         def thread_name(target_id):
             return "invpw-adopt-%s" % str(target_id)[:8]
 
+        def hooked_route_event(self_browser, method, params, session, *args, **kwargs):
+            # Only reads: what the reader thread is told by the engine, and what the server knew of it when it was told and just after.
+            record = None
+            try:
+                if method == "Browser.attachedToTarget":
+                    record = rig.read_attached(self_browser, params)
+            except Exception as exc:
+                rig.seen.add({"kind": "hook error", "round": rig.current.label, "what": "_route_browser_event could not read: %r" % (exc,)})
+            try:
+                return route_event(self_browser, method, params, session, *args, **kwargs)
+            finally:
+                if record is not None:
+                    try:
+                        rig.read_after_attached(self_browser, record)
+                    except Exception as exc:
+                        record["after_error"] = repr(exc)
+
         def hooked_enter_building(self_browser, adoption, *args, **kwargs):
+            try:
+                rig.read_enter_building(self_browser, adoption)
+            except Exception as exc:
+                rig.seen.add({"kind": "hook error", "round": rig.current.label, "what": "_enter_building could not read: %r" % (exc,)})
             try:
                 opener = adoption.opener
                 current = rig.current
@@ -183,6 +230,11 @@ class _Rig:
 
         def hooked_adopt_target(self_browser, *args, **kwargs):
             try:
+                rig.seen.add({"kind": "_adopt_target entered", "round": rig.current.label, "targetId": args[0] if args else kwargs.get("target_id"),
+                              "opener_guid": getattr(args[3] if len(args) > 3 else kwargs.get("opener"), "guid", None)})
+            except Exception as exc:
+                rig.seen.add({"kind": "hook error", "round": rig.current.label, "what": "_adopt_target could not read: %r" % (exc,)})
+            try:
                 return adopt_target(self_browser, *args, **kwargs)
             finally:
                 with rig.lock:
@@ -195,6 +247,7 @@ class _Rig:
                 mine = rig.rounds.get(threading.current_thread().name)
             event_name = HOLD[rig.case]
             if mine is not None and event_name is not None:
+                mine.parked.set()
                 if not getattr(mine, event_name).wait(WAIT_S):
                     rig.finding(mine.label, "[hook] the popup's build was held for %.0f s and the %s event never came" % (WAIT_S, event_name))
                 else:
@@ -215,10 +268,82 @@ class _Rig:
                 except Exception as exc:
                     rig.finding(rig.current.label, "[hook] dispose could not record: %r" % (exc,))
 
+        patch.setattr(server_mod.BrowserDispatcher, "_route_browser_event", hooked_route_event)
         patch.setattr(server_mod.BrowserDispatcher, "_enter_building", hooked_enter_building)
         patch.setattr(server_mod.BrowserDispatcher, "_adopt_target", hooked_adopt_target)
         patch.setattr(server_mod.PageDispatcher, "_main_frame_unless_gone", hooked_main_frame)
         patch.setattr(Dispatcher, "dispose", hooked_dispose)
+
+    # -- what the server's hooks read of the server's own state (a diagnostic: it changes nothing and decides nothing) ----------
+    def _remember_browser(self, browser):
+        with self.lock:
+            if not any(known is browser for known in self.browsers):
+                self.browsers.append(browser)
+
+    def read_attached(self, browser, params):
+        """At a ``Browser.attachedToTarget``, before the server handles it: the target, its opener, and whether the server knows them."""
+        self._remember_browser(browser)
+        info = params.get("targetInfo") or {}
+        target_id, opener_id = info.get("targetId"), info.get("openerId")
+        page_targets, adoptions = browser._page_targets, browser._adoptions
+        opener_page = page_targets.get(opener_id) if opener_id else None
+        return self.seen.add({
+            "kind": "Browser.attachedToTarget", "round": self.current.label, "targetId": target_id, "openerId": opener_id,
+            "type": info.get("type"), "browserContextId": info.get("browserContextId"),
+            "adopt_enabled": browser._adopt_enabled,
+            "opener_in__page_targets": (opener_id in page_targets) if opener_id else None,
+            "opener_is_the_page_of_the_round": (opener_page.guid == self.current.opener_guid) if opener_page is not None else None,
+            "target_in__page_targets": target_id in page_targets, "target_in__adoptions": target_id in adoptions})
+
+    def read_after_attached(self, browser, record):
+        """Just after the server handled it: whether it made an adoption record, and with an opener."""
+        adoption = browser._adoptions.get(record["targetId"])
+        record["after"] = {"adoption_made": adoption is not None or record["targetId"] in browser._page_targets,
+                           "adoption_has_an_opener": (adoption.opener is not None) if adoption is not None else None}
+
+    def read_enter_building(self, browser, adoption):
+        self._remember_browser(browser)
+        self.seen.add({"kind": "_enter_building", "round": self.current.label, "targetId": adoption.target_id,
+                       "opener_guid": adoption.opener.guid if adoption.opener is not None else None,
+                       "opener_is_the_page_of_the_round": (adoption.opener is not None and adoption.opener.guid == self.current.opener_guid)})
+
+    def what_the_hook_saw(self, this):
+        """A round whose popup never reached ``_enter_building``: what the hook of ``_route_browser_event`` saw in it, and the server's state now."""
+        with self.seen.lock:
+            records = list(self.seen.records)
+        attached = [r for r in records if r["kind"] == "Browser.attachedToTarget"]
+        mine = [r for r in attached if r["round"] == this.label]
+
+        def one(r):
+            after = r.get("after") or {}
+            return ("targetId=%s openerId=%s type=%s opener_in__page_targets=%s opener_is_this_round's_page=%s target_known(in _page_targets/_adoptions)=%s/%s "
+                    "adopt_enabled=%s adoption_made=%s with_opener=%s" % (
+                        r["targetId"], r["openerId"], r["type"], r["opener_in__page_targets"], r["opener_is_the_page_of_the_round"],
+                        r["target_in__page_targets"], r["target_in__adoptions"], r["adopt_enabled"], after.get("adoption_made"),
+                        after.get("adoption_has_an_opener")))
+
+        parts = ["the hook of _route_browser_event saw %d Browser.attachedToTarget in this round (%d in the whole test)" % (len(mine), len(attached))]
+        parts += ["  attached: " + one(r) for r in mine[:6]]
+        if not mine:
+            parts += ["  last of any round: " + one(r) + " [round %s]" % r["round"] for r in attached[-2:]]
+        entered = [r for r in records if r["kind"] in ("_enter_building", "_adopt_target entered") and r["round"] == this.label]
+        parts.append("  in this round: %s" % (", ".join("%s(%s, opener=%s)" % (r["kind"], str(r["targetId"])[:8], r.get("opener_guid")) for r in entered) or "no _adopt_target and no _enter_building"))
+        parts.append("  the page of the round: guid %s, context %s" % (this.opener_guid, this.context_guid))
+        with self.lock:
+            browsers = list(self.browsers)
+        for browser in browsers:
+            try:
+                targets = list(browser._page_targets.items())
+                adoptions = list(browser._adoptions.items())
+                parts.append("  server state: opener's target=%s; _page_targets=%d %s; _adoptions=%s; _dropped=%s; _adopt_errors=%s; _adopt_enabled=%s" % (
+                    next((tid for tid, page in targets if page.guid == this.opener_guid), None), len(targets), [tid[:8] for tid, _ in targets][:8],
+                    [(tid[:8], a.state, "gone" if a.gone else "live", "opener" if a.opener is not None else "no opener") for tid, a in adoptions],
+                    [(tid[:8], trace[:240]) for tid, trace in list(browser._dropped)[-4:]], [tid[:8] for tid in list(browser._adopt_errors)],
+                    browser._adopt_enabled))
+            except Exception as exc:
+                parts.append("  server state could not be read: %r" % (exc,))
+        self.seen.add({"kind": "round without adoption", "round": this.label, "text": "\n".join(parts)})
+        return "\n" + "\n".join(parts)
 
     def install_client_hooks(self, patch):
         from invisible_playwright._pw._impl._connection import Connection as OurConnection
@@ -241,7 +366,12 @@ def _rounds(rig, case, site, new_context):
             page.goto(site + "main", wait_until="load")
             page.click("#late")
             if not this.building.wait(WAIT_S):
-                rig.finding(label, "the popup's adoption never started")
+                rig.finding(label, "the popup's adoption never started" + rig.what_the_hook_saw(this))
+            elif HOLD[case] is not None and not this.parked.wait(WAIT_S):
+                # The close of a held case waits for the thread to be parked: it is what makes every round held, whatever the order of the threads.
+                rig.finding(label, "[hook] the popup's adoption started but its build never reached the hold of its main frame within %.0f s "
+                            "(adoption thread ended: %s, opener disposed: %s, context disposed: %s)"
+                            % (WAIT_S, this.finished.is_set(), this.opener_gone.is_set(), this.context_gone.is_set()))
             context.close()
         except Exception as exc:
             rig.finding(label, "[driver] the round stopped with %r" % (exc,))
@@ -278,8 +408,16 @@ def test_a_context_closed_while_its_popup_is_built_leaves_the_client_whole(firef
     rig.install_client_hooks(monkeypatch)
     rig.install_server_hooks(monkeypatch)
 
-    _drive(mode, firefox_binary, rig, case, site)
+    # The evidence of a red run (the engine's trace, the Juggler wire, and what the server's hooks read of its own state): armed before the browser is
+    # launched, it only listens and saves when the body raises.
+    with FailureEvidence("a-context-closed-while-its-popup-is-built-%s-%s" % (case, mode)) as evidence:
+        evidence.note_records("server-hooks-seen", rig.seen)
+        evidence.arm()
+        _drive(mode, firefox_binary, rig, case, site)
+        _check_whole(rig, case, mode)
 
+
+def _check_whole(rig, case, mode):
     if HOLD[case] is not None and rig.held < ROUNDS[case]:
         # A held case that did not hold proves nothing: say it, in the same verdict.
         rig.finding("end", "[hook] the popup's build was held %d time(s) of %d round(s)" % (rig.held, ROUNDS[case]))

@@ -13,7 +13,7 @@ WHAT THE LAB IS. A browser reads three facts about the network before it asks fo
   the route at start-up, whatever the neighbour discovery has done by then).
 * Windows (netwerk/system/win32/nsNotifyAddrListener.cpp): an adapter that is up, is not the software loopback, and has an IPv6 address that is neither link-local nor loopback. An
   address added to the runner's own adapter took the runner off the network (wrapper ci/required-suites.json, runs 43314251547 and 43334169682), and the software loopback takes no
-  address, so the lab is one Microsoft KM-TEST Loopback adapter made with devcon.
+  address, so the lab is one Microsoft KM-TEST Loopback adapter made through SetupAPI (the calls of ``devcon install``, from C# compiled by ``Add-Type``: the runner image has no devcon).
 
 THE NAMESPACES (Linux), the topology of ``LinuxLab``. Every name below is written with the default prefix ``ds``; the prefix is the one of ``ns_prefix()`` (the variable ``DUALSTACK_NS_PREFIX``,
 one to four of [a-z0-9], ``ds`` when it is not set), so that two labs with two prefixes live side by side on one machine: every name that lives in the namespace space of the machine (the namespaces,
@@ -28,7 +28,6 @@ Everything here that starts a process closes it with its whole tree (``kill_tree
 """
 from __future__ import annotations
 
-import glob
 import importlib.util
 import ipaddress
 import json
@@ -54,13 +53,29 @@ DNS_SCRIPT = HERE / "_dualstack_dns.py"
 ECHO_SCRIPT = HERE / "_dualstack_echo.py"
 TRAP_SCRIPT = HERE / "_dualstack_trap.py"
 
-#: What a server prints, alone on a line, once its sockets are bound and it is listening: the probe waits for this line, never for a time.
+#: What a server prints, alone on a line, once its sockets are bound and it is listening: the probe waits for this line, never for a time. A server prints it only through ``say_ready`` (which first raises the
+#: priority of the process), never with its own ``print``.
 READY_LINE = "READY"
 #: The line a server of DNS (the zone server and the trap) reads on its standard input to write every record it owes to its log, and the line it prints, alone, when that is done. A reader of the log asks first
 #: (``ServerProcess.flush``) so that every query a client was answered is in the file; it waits for the line, never for a time.
 FLUSH_COMMAND = "flush"
 FLUSHED_LINE = "FLUSHED"
-#: How long ``ServerProcess.flush`` and ``stop`` wait for ``FLUSHED``: a bound for a server that is stuck, never the pace of a server that works.
+#: The line the process of the fake proxies reads on its standard input to put every proxy of the process back to what a new one has (``Proxy.begin_run``), and the line it prints, alone, once it has done it for all of them.
+#: The lab asks (``ServerProcess.reset``) before each run, so that the doubles of the classes of the catalogue that keep a state (a first CONNECT that waits, an exit that changes) give every run the stimulus a new
+#: process gives: it waits for the line, never for a time.
+RESET_COMMAND = "reset"
+RESET_LINE = "RESET"
+#: The line the process of the fake proxies reads on its standard input to make every proxy write a record ``{"command": "MARK", "seq": <the count of the requests that had arrived>}`` (``Proxy.mark``), and the line it prints,
+#: alone, after the last of them (``ServerProcess.mark``). A run that wants its own requests told from the ones before it asks for a mark at the moment its browser has been launched, before its first page.
+MARK_COMMAND = "mark"
+MARK_LINE = "MARK"
+#: The channel between the executor of a cell (the child process of ``execute``) and its parent, for a run of ours that has a road of its own: the executor cannot write on the standard input of the proxies, so on
+#: its standard output it writes ``MARK_REQUEST`` alone on a line and waits for a line on its standard input; the parent asks every process of proxies for a mark and answers ``MARK_ANSWER`` (done) or ``MARK_FAILED``
+#: (a process of proxies did not answer: the run is a lab error). Only a case with ``mark_channel`` true has the channel (``execute`` writes it); a run without it asks nothing and waits for nothing.
+MARK_REQUEST = "MARK_REQUEST"
+MARK_ANSWER = "MARK_DONE"
+MARK_FAILED = "MARK_FAILED"
+#: How long ``ServerProcess.flush``, ``reset`` and ``stop`` wait for their answer line: a bound for a server that is stuck, never the pace of a server that works.
 FLUSH_DEADLINE = 60.0
 #: How many characters of the end of a failed server's stderr go into the message of the error.
 STDERR_TAIL = 1500
@@ -102,8 +117,10 @@ SITE4 = v4(198, 51, 100, 65)
 SITE6 = v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x65)
 DNS4 = v4(198, 51, 100, 53)
 DNS6 = v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x53)
-#: The addresses the DNS server listens on and the sites answer on.
-DNS_BINDS = (DNS4, DNS6)
+#: The families of the lab that every home of Linux holds, and the dual-stack home of Windows: the lab of any other home on Windows holds the families of that home (``WindowsLab.families``).
+ALL_FAMILIES: Tuple[int, ...] = (4, 6)
+#: The address the DNS server listens on, for each family of the lab.
+DNS_OF_FAMILY: Dict[int, str] = {4: DNS4, 6: DNS6}
 DNS_PORT = 53
 #: The echo server binds port 0 and publishes the port it got (``--ports-file``, read by ``read_echo_port``): no port of the lab is fixed but the DNS port, which a resolver
 #: configuration cannot name.
@@ -190,6 +207,14 @@ def wan4(country: str) -> Leg:
     return Leg(str(ipaddress.IPv4Address(base + 5)), str(ipaddress.IPv4Address(base + 1)), 24)
 
 
+def exit_hosts(country: str, count: int) -> Tuple[str, ...]:
+    """The ``count`` hosts of the /24 of ``country`` that follow the router of ``wan4`` (.6, .7, ...): the extra source addresses of a namespace of proxies whose exit changes (``Router.exits4``)."""
+    base = int(_network_of(country, 4).network_address)
+    if not 0 < count <= 200:
+        raise LabError("the plan has room for 1 to 200 extra exits in the /24 of %s, not %d" % (country, count))
+    return tuple(str(ipaddress.IPv4Address(base + 6 + index)) for index in range(count))
+
+
 def subnet6(country: str, index: int) -> Leg:
     """The ``index``-th /64 of the /48 of ``country`` (3000::/5, scripts/ci_lab_geoip.py NETWORKS6): the host is ::2, its gateway ::1."""
     base = int(_network_of(country, 6).network_address) + (index << 64)
@@ -220,6 +245,9 @@ class Router:
     behind: Optional[str] = None
     up4: Optional[Leg] = None
     up6: Optional[Leg] = None
+    #: Source addresses besides ``wan4`` that the namespace holds on its WAN link, in the same /24 (``exit_hosts``): the exits a double of a class of proxies leaves from when its exit changes
+    #: (``_proxy_class_exit_rotates``). The server reaches them through the same link. Empty for every router that has one exit.
+    exits4: Tuple[str, ...] = ()
 
     @property
     def ns(self) -> str:
@@ -275,13 +303,16 @@ class Client:
         return tuple(a for a in (self.exit_address(4), self.exit_address(6)) if a is not None)
 
 
+#: The extra exits of the namespace of the proxies: six, the most a class of the catalogue needs (classes/exit-changes-every-connection-without-session.json, response.without_session.distinct_exits_per_6_requests).
+PROXY_EXITS4 = exit_hosts("BR", 6)
+
 #: THE table of the routers: each one's links to the server. Exits are public: the IPv4 network is the one of ``scripts/ci_lab_geoip.py`` NETWORKS for the country named, the IPv6 prefix
 #: one of its NETWORKS6 (3000::/5, see there). A home's IPv4 and IPv6 exits are in different countries on purpose.
 ROUTERS: Tuple[Router, ...] = (
     Router("rt4", wan4("JP"), None, nat44=True),
     Router("rt46", wan4("DE"), link6("PT"), nat44=True),
     Router("rt46u", wan4("IN"), link6("ES"), nat44=True, drops_udp=True),
-    Router("px", wan4("BR"), lan6("KR"), forwards=False),
+    Router("px", wan4("BR"), lan6("KR"), forwards=False, exits4=PROXY_EXITS4),
     # The proxies of context A: reachable from the dual-stack home over its extended LAN (private IPv4, a second /64 of the home's prefix, no translation) and leaving by an exit of their own.
     Router("pxa", wan4("AU"), lan6("AU"), forwards=False, behind="rt46", up4=Leg(v4(192, 168, 146, 2), v4(192, 168, 146, 1), 24), up6=subnet6("PT", 2)),
 )
@@ -289,6 +320,11 @@ ROUTERS: Tuple[Router, ...] = (
 #: The LAN of the proxies (the namespace of the proxies is the gateway of ``clipx``): where the proxies listen and where the DNS trap listens.
 PROXY_LAN4 = v4(192, 168, 200, 1)
 PROXY_LAN6 = v6(0x3000, 0x651, 0xC, 0, 0, 0, 0, 1)
+#: The IPv4 addresses of the host name of a SOCKS5 gateway that has several (``_dualstack_services.GATEWAY_HOST``): all reach the same proxy at the same port (``ProxyConfig.also_listen``). TEN, the most any SOCKS5 entry of the
+#: catalogue has (classes/gateway-name-has-several-addresses.json, ``ingress.name_addresses.p5-socks5-a``: 10; ``tests/_proxy_class_several_addresses.ADDRESSES`` is the same number and a test compares them). Documentation
+#: addresses (RFC 5737) of the lab's own range, at host numbers no service of the lab uses (``_dualstack_services``: .53 .65 .77 .81-.84 .131 .132). The same on both systems: Linux holds them on the LAN device of the proxies'
+#: namespace (``LinuxLab._gateway``), Windows on its adapter (``windows_addresses``), and the zone gives the name exactly these.
+GATEWAY_ADDRESSES: Tuple[str, ...] = tuple(v4(198, 51, 100, 91 + index) for index in range(10))
 
 #: THE table of the clients (the one place their addresses are written). Homes: ``cli4`` (IPv4 only, NAT44), ``cli46`` (dual stack: NAT44 and IPv6 routed without NAT), ``cli46u`` (as cli46,
 #: and the router drops every forwarded UDP datagram except those to port 53 of the lab's DNS), ``cli6`` (IPv6 only, linked to the server without a router), ``clipx`` (the browser behind a
@@ -311,6 +347,14 @@ CONTEXT_PROXY = "pxa"
 #: What the names of a lab look like under any prefix, for the teardown that is asked for everything: ``<prefix>-<label of the plan>`` and a veth end of the root namespace.
 LAB_NAME_AFTER_PREFIX = "-(?:%s)" % "|".join(re.escape(l) for l in (SERVER_LABEL,) + tuple(r.label for r in ROUTERS) + tuple(c.label for c in CLIENTS))
 TEMP_LINK_AFTER_PREFIX = "-t[ab][0-9]+"
+
+
+def resolver_plan() -> Dict[str, Tuple[str, ...]]:
+    """The namespaces that have a ``/etc/netns/<ns>/resolv.conf`` of their own and the nameservers each one names, in order: each client (its resolver: the lab's DNS of each family it has, or the trap for the browser behind a
+    proxy), and each router that forwards nothing (the proxies' namespaces: the lab's DNS). ``LinuxLab.build`` writes the files from this and ``_dualstack_structure`` reads them back against it."""
+    plan: Dict[str, Tuple[str, ...]] = {c.ns: c.nameservers for c in CLIENTS}
+    plan.update({r.ns: (DNS4, DNS6) for r in ROUTERS if not r.forwards})
+    return plan
 
 
 def client(label: str) -> Client:
@@ -364,9 +408,17 @@ def client_of_source(address: str) -> str:
 DESTINATIONS = ("dual", "v6only", "v4only", "lit6", "lit4")
 
 
+#: The destination of the name the zone does not have: the DNS of the lab answers NXDOMAIN for it (``ZONE_RECORDS`` has no record of it), as it does for every name outside the zone. It is NOT one of ``DESTINATIONS`` (no case of the matrix visits it unless it asks for it:
+#: the cell of the SOCKS5 proxy that answers 0x04, ``_proxy_class_socks5_unreachable``).
+NXDOMAIN_KEY = "nxdomain"
+NXDOMAIN_NAME = "nx.test"
+
+
 def destination_host(key: str) -> str:
     if key in NAMES:
         return NAMES[key]
+    if key == NXDOMAIN_KEY:
+        return NXDOMAIN_NAME
     if key == "lit6":
         return "[%s]" % SITE6
     if key == "lit4":
@@ -462,12 +514,35 @@ def wait_for_line(process: "subprocess.Popen[str]", wanted: str, seconds: float)
     return LineReader(process).wait(wanted, seconds)
 
 
+def say_ready() -> None:
+    """What every server of the lab calls, in its own process, instead of printing ``READY_LINE`` itself: on Windows it gives that process the HIGH priority class (never REALTIME), then prints the line.
+
+    A server of the lab stands "beyond the wire" for the browser under test, and a real server does not share its cores with the client. With every process at NORMAL, when the content processes of the browser start
+    the process of the services is left without CPU for tens of ms, and the family that wins Happy Eyeballs becomes random. The class is taken by the process itself and not given by a flag of ``Popen``: a flag goes to the
+    process that ``Popen`` creates, and the python of a venv on Windows is a launcher whose child (the interpreter that runs the server) is born NORMAL. It is taken when the server says it is ready, that is before the lab
+    lets a client in. Only the servers call it, and ``WindowsLab`` for the DNS Client service: the browser is never touched (an affinity would change ``navigator.hardwareConcurrency``).
+
+    The DNS path of the browser on Windows is: ``getaddrinfo`` of the browser, then the DNS Client service of Windows (``Dnscache``, in an ``svchost`` process), then the lab's DNS. The lab's DNS answers in under a
+    millisecond and is HIGH by this function; ``Dnscache`` is NORMAL on a machine, and in the startup burst of the browser (every vCPU of the runner busy with browser threads at priority 9 and 10) its ready threads did
+    not run for 13 to 35 ms (e2e run 50238666671), so the AAAA answer reached Happy Eyeballs after its timer. ``WindowsLab`` raises that process to HIGH at the build (``_raise_dns_client``), reads the class back from
+    the system, and the structure of the lab reads it again before the teardown (``_dualstack_structure.read_windows``); the browser is not changed by either. What the browser has is what the system gives it, measured in
+    that run: the launcher has the class of the python that starts it (BELOW_NORMAL on the runner, inherited), the main process is BELOW_NORMAL for about 100 ms from its birth and then NORMAL by itself, before any
+    visit, and its children are born NORMAL. On Windows a process that a server starts later, with no priority flag, is NORMAL. On Linux nothing is declared: a negative nice needs root, and the units that start a
+    server run without privileges; the resolver of the client is the C library, straight to the lab's DNS."""
+    if sys.platform == "win32":
+        import psutil
+
+        psutil.Process().nice(psutil.HIGH_PRIORITY_CLASS)
+    print(READY_LINE, flush=True)
+
+
 class ServerProcess:
     """A server of the lab (DNS or echo) as a child process: started with a prefix (``ip netns exec ds-srv`` on Linux), ready when it prints ``READY``, closed with its tree. A server of DNS (``flushable``) is given a pipe
-    for its standard input: ``flush`` asks it to write its log and waits for ``FLUSHED``, ``stop`` asks first, so that the file holds every query the server answered."""
+    for its standard input: ``flush`` asks it to write its log and waits for ``FLUSHED``, ``stop`` asks first, so that the file holds every query the server answered. The process of the fake proxies
+    (``resettable``) is given the pipe too: ``reset`` asks it to put every proxy back to what a new one has and waits for ``RESET``; it has no log to flush, so ``stop`` asks it nothing."""
 
-    def __init__(self, name: str, argv: Sequence[str], folder: Path, flushable: bool = False) -> None:
-        self.name, self.argv, self.folder, self.flushable = name, list(argv), folder, flushable
+    def __init__(self, name: str, argv: Sequence[str], folder: Path, flushable: bool = False, resettable: bool = False) -> None:
+        self.name, self.argv, self.folder, self.flushable, self.resettable = name, list(argv), folder, flushable, resettable
         self.process: Optional["subprocess.Popen[str]"] = None
         self._stderr = None
         self._lines: Optional[LineReader] = None
@@ -476,7 +551,7 @@ class ServerProcess:
     def start(self, seconds: float = 60.0) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         self._stderr = open(self.stderr_path, "w", encoding="utf-8")
-        self.process = subprocess.Popen(self.argv, stdin=subprocess.PIPE if self.flushable else None, stdout=subprocess.PIPE, stderr=self._stderr, text=True)
+        self.process = subprocess.Popen(self.argv, stdin=subprocess.PIPE if self.flushable or self.resettable else None, stdout=subprocess.PIPE, stderr=self._stderr, text=True)
         self._lines = LineReader(self.process)
         if not self._lines.wait(READY_LINE, seconds):
             code = self._exit_code()
@@ -488,16 +563,35 @@ class ServerProcess:
         """Returns once the server has written to its log every query it had answered before the call. ``LabError`` when the server is not one that flushes, is gone, or does not say ``FLUSHED``."""
         if not self.flushable:
             raise LabError("the %s server was not started to flush its log" % self.name)
+        self._ask(FLUSH_COMMAND, FLUSHED_LINE, seconds, "its log cannot be flushed", "its log may lack queries it answered")
+
+    def reset(self, seconds: float = FLUSH_DEADLINE) -> None:
+        """Returns once the proxies of this process have all been put back to what a new one has (``Proxy.begin_run``): the line ``RESET`` is printed after the last one. ``LabError`` when the process is not one that
+        resets, is gone, or does not say ``RESET``: a run made after that would be given the state the doubles had at the end of the one before."""
+        if not self.resettable:
+            raise LabError("the %s server was not started to reset its proxies" % self.name)
+        self._ask(RESET_COMMAND, RESET_LINE, seconds, "its proxies cannot be reset", "its proxies may still hold the state of the run before")
+
+    def mark(self, seconds: float = FLUSH_DEADLINE) -> None:
+        """Returns once every proxy of this process has written its mark record (``Proxy.mark``): the line ``MARK`` is printed after the last one. ``LabError`` when the process is not one that marks (it is the one that
+        resets), is gone, or does not say ``MARK``: the run that asked would have no mark to cut its requests by."""
+        if not self.resettable:
+            raise LabError("the %s server was not started to mark its proxies" % self.name)
+        self._ask(MARK_COMMAND, MARK_LINE, seconds, "its proxies cannot be marked", "its proxies may not have written their marks")
+
+    def _ask(self, command: str, answer: str, seconds: float, unasked: str, unanswered: str) -> None:
+        """Writes ``command`` on the standard input of the server and returns once it has printed ``answer`` alone on a line: the wait is on that line, ``seconds`` is only the guard that turns a server that is stuck into a
+        ``LabError`` (``unasked``: what could not be done when the server is gone, ``unanswered``: what may be wrong when it does not answer)."""
         process = self.process
         if process is None or process.stdin is None or self._lines is None:
-            raise LabError("the %s server is not running: its log cannot be flushed" % self.name)
+            raise LabError("the %s server is not running: %s" % (self.name, unasked))
         try:
-            process.stdin.write(FLUSH_COMMAND + "\n")
+            process.stdin.write(command + "\n")
             process.stdin.flush()
         except (OSError, ValueError) as failure:
             raise LabError("the %s server does not read its standard input (exit %r): %s: %s" % (self.name, process.poll(), type(failure).__name__, failure)) from failure
-        if not self._lines.wait(FLUSHED_LINE, seconds):
-            raise LabError("the %s server did not print %s after %s (exit %r); its log may lack queries it answered" % (self.name, FLUSHED_LINE, FLUSH_COMMAND, process.poll()))
+        if not self._lines.wait(answer, seconds):
+            raise LabError("the %s server did not print %s after %s (exit %r); %s" % (self.name, answer, command, process.poll(), unanswered))
 
     def _exit_code(self, seconds: float = 10.0) -> Optional[int]:
         """The exit code of a server whose output ended (the process may be a moment from being reaped), None if it still runs after ``seconds`` (a bound, never a pace)."""
@@ -547,47 +641,52 @@ class ServerProcess:
             self._stderr = None
 
 
-def dns_argv(namespace: str, log: Path) -> List[str]:
+def dns_argv(namespace: str, log: Path, latency: Optional[Path] = None, families: Sequence[int] = ALL_FAMILIES, client: Optional[str] = None) -> List[str]:
+    """The lab's DNS server, bound to the address of each of ``families`` (the families of the lab); with ``latency`` it holds the answers the profile in that file names (``_dualstack_latency``).
+
+    ``client`` is the label every question is recorded with (``--client``). The server of the lab of Windows (``namespace`` is ``LABEL_ON_WINDOWS``) must be given it, the home the lab is built for: the one adapter holds every address of the lab,
+    so the system takes the address a question is sent to as its source, and ``client_of_source`` of that address names no client (every question would read ``unknown``, and the questions of a browser could not be told from none). On
+    Linux the source of a question is the address of its client and the label is read from it, so a ``client`` there is an error as well: it would hide which client asked."""
+    if (namespace == LABEL_ON_WINDOWS) != (client is not None):
+        raise LabError("the DNS of the namespace %r is given the client %r: the server of the lab of Windows is given the home it is built for, and the server of a lab of Linux none" % (namespace, client))
     argv = [sys.executable, str(DNS_SCRIPT), "serve", "--ns", namespace, "--log", str(log), "--port", str(DNS_PORT)]
-    for address in DNS_BINDS:
-        argv += ["--bind", address]
+    if client is not None:
+        argv += ["--client", client]
+    if latency is not None:
+        argv += ["--latency", str(latency)]
+    for family in families:
+        argv += ["--bind", DNS_OF_FAMILY[family]]
     return argv
 
 
-def echo_argv(log: Path, ports_file: Path) -> List[str]:
-    return [sys.executable, str(ECHO_SCRIPT), "serve", "--log", str(log), "--ports-file", str(ports_file)]
+def echo_argv(log: Path, ports_file: Path, latency: Optional[Path] = None) -> List[str]:
+    """The command of the echo process. ``latency``: the profile file of the lab's network, so the echo tells each connection it accepts to the lab's DNS (``_dualstack_echo``)."""
+    return [sys.executable, str(ECHO_SCRIPT), "serve", "--log", str(log), "--ports-file", str(ports_file)] + (["--latency", str(latency)] if latency is not None else [])
 
 
-def held_addresses() -> List[Tuple[int, str]]:
-    """``(family, address)`` of the services (``_dualstack_services.addresses_to_hold``): what the server namespace and the Windows adapter hold besides the sites and the DNS. A services module
+def held_addresses(families: Sequence[int] = ALL_FAMILIES) -> List[Tuple[int, str]]:
+    """``(family, address)`` of the services of ``families`` (``_dualstack_services.addresses_to_hold``): what the server namespace and the Windows adapter hold besides the sites and the DNS. A services module
     that cannot be read, or a core that asks an echo host it has no family for, is a lab that cannot be built (``LabError``), never a crash of the probe."""
     try:
         import _dualstack_services as services
 
-        return services.addresses_to_hold()
+        return services.addresses_to_hold(families=families)
     except (ImportError, AttributeError, ValueError, RuntimeError) as failure:
         raise LabError("the addresses of the services: %s: %s" % (type(failure).__name__, failure)) from failure
 
 
-def echo_host_names() -> List[str]:
-    """The hosts the core asks where it leaves from (``_dualstack_services.echo_hosts``), sorted; ``LabError`` when they cannot be read."""
-    try:
-        import _dualstack_services as services
-
-        return sorted(services.echo_hosts()[0])
-    except (ImportError, AttributeError, ValueError, RuntimeError) as failure:
-        raise LabError("the echo hosts of the core: %s: %s" % (type(failure).__name__, failure)) from failure
-
-
-def connectivity_host_names() -> List[str]:
-    """The names of the connectivity service of Firefox (``_dualstack_services.CONNECTIVITY_HOSTS``: example.org, cloudflare-dns.com, firefox-portal-detection.com, ipv4only.arpa): the zone answers them as the
-    internet does, so on Windows the name-resolution policy sends them to the lab's DNS too; ``LabError`` when they cannot be read."""
-    try:
-        import _dualstack_services as services
-
-        return list(services.CONNECTIVITY_HOSTS)
-    except (ImportError, AttributeError) as failure:
-        raise LabError("the names of the connectivity service: %s: %s" % (type(failure).__name__, failure)) from failure
+#: The comment the lab writes on every name-resolution rule it adds, so that the teardown removes them all whatever happened to the names they hold.
+NRPT_COMMENT = "dualstack-lab"
+#: The names of the runner itself that keep the resolvers of the runner when the rule for "." sends every other name to the lab's DNS (a suffix starts with a dot and stands for the names under it whose labels change from
+#: runner to runner: ``hosted-compute-*-<region>-<n>.githubapp.com``, ``<random>.dx.internal.cloudapp.net``, ``productionresultssa<n>.blob.core.windows.net``). THE RULE, from the diagnostic run 49792315354 of the e2e
+#: workflow (3 Windows jobs, ``tests/data/dualstack_runner_names/run-49792315354.json``, made by ``scripts/dualstack_runner_names.py``): the names asked by a process that is not firefox.exe in at least one job, minus (a) the names
+#: of the lab's zone (``services.build_zone()``), (b) the names firefox.exe also asks (archive.mozilla.org, github.com, release-assets.githubusercontent.com), (c) local names (a single label, ``..localmachine``, ``ip6.arpa``).
+#: ``test_the_runner_names_of_the_closed_lab_are_what_the_diagnostic_run_saw.py`` recomputes the rule from the data and checks the list against it.
+RUNNER_NAMES: Tuple[str, ...] = (
+    ".githubapp.com", ".internal.cloudapp.net", ".blob.core.windows.net",
+    "results-receiver.actions.githubusercontent.com", "time.windows.com", "dns.msftncsi.com", "ipv6.msftconnecttest.com", "crl.microsoft.com", "settings-win.data.microsoft.com", "login.live.com",
+    "mobile.events.data.microsoft.com", "ecs.office.com", "www.microsoft.com", "api.github.com", "pypi.org", "files.pythonhosted.org",
+)
 
 
 def trap_argv(namespace: str, log: Path) -> List[str]:
@@ -716,14 +815,12 @@ class LinuxLab:
             self._router(r)
         for c in CLIENTS:
             self._client(c)
+        self._gateway()
         self.permanent_neighbours()
         for r in ROUTERS:
             self._firewall(r)
-        for c in CLIENTS:
-            self._resolver_files(c.ns, c.nameservers)
-        for r in ROUTERS:
-            if not r.forwards:
-                self._resolver_files(r.ns, (DNS4, DNS6))
+        for ns, nameservers in resolver_plan().items():
+            self._resolver_files(ns, nameservers)
         self.forwarding = {ns: {"ipv4": self.sysctl_read(ns, "net.ipv4.ip_forward"), "ipv6": self.sysctl_read(ns, "net.ipv6.conf.all.forwarding")} for ns in self.namespaces()}
         for ns, seen in self.forwarding.items():
             routes = ns in [r.ns for r in ROUTERS if r.forwards]
@@ -752,6 +849,11 @@ class LinuxLab:
             self.add_address(r.ns, "wan0", leg.client, leg.prefix)
             self.default_route(r.ns, "wan0", leg.gateway)
             self.gateway_is(r.ns, "wan0", leg.gateway, server_ns(), device)
+        if r.exits4 and r.wan4 is None:
+            raise LabError("the router %s has extra exits and no IPv4 WAN link to hold them on" % r.label)
+        for address in r.exits4:
+            self.add_address(r.ns, "wan0", address, r.wan4.prefix)
+            self.gateway_is(server_ns(), device, address, r.ns, "wan0")
         if r.behind is not None:
             self._uplink(r)
 
@@ -790,6 +892,13 @@ class LinuxLab:
             prefix = ipaddress.ip_interface("%s/%d" % (c.v6.client, c.v6.prefix)).network
             self.ip("-6", "route", "add", str(prefix), "via", home.wan6.client, "dev", "s-" + home.label, ns=server_ns())
             self.gateway_is(server_ns(), "s-" + home.label, home.wan6.client, home.ns, "wan0")
+
+    def _gateway(self) -> None:
+        """The addresses of the name of a gateway that has several (``GATEWAY_ADDRESSES``), held by the namespace of the proxies on its LAN device (``lan0``, the one ``_client`` made for ``clipx``) as host addresses: a connection of
+        the browser's namespace to one of them goes to the proxies' namespace by its default route (the namespace of the proxies is its gateway) and is delivered locally there. The reject rule of the entrance (``_firewall``)
+        takes ``fib daddr type unicast`` only: an address the namespace holds is ``local`` and passes."""
+        for address in GATEWAY_ADDRESSES:
+            self.add_address(router("px").ns, "lan0", address, 32)
 
     # ------------------------------------------------------------------------------------------------------------------------------------ NAT and filters
 
@@ -881,7 +990,6 @@ class LinuxLab:
 
 ADAPTER_ALIAS = "ds-lab"
 ADAPTER_DESCRIPTION = "Microsoft KM-TEST Loopback Adapter"
-DEVCON_PATTERNS = (r"C:\Program Files (x86)\Windows Kits\10\Tools\*\x64\devcon.exe", r"C:\Program Files (x86)\Windows Kits\10\Tools\x64\devcon.exe")
 LOOPBACK_HARDWARE_ID = "*MSLOOP"
 
 
@@ -889,12 +997,241 @@ def powershell(script: str, check: bool = True, timeout: float = 180.0) -> "subp
     return run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; " + script], check=check, timeout=timeout)
 
 
-def find_devcon() -> Optional[str]:
-    for pattern in DEVCON_PATTERNS:
-        found = sorted(glob.glob(pattern))
-        if found:
-            return found[-1]
-    return None
+#: The service of Windows that answers the name lookups of every process (``getaddrinfo`` asks it): the DNS Client. It runs in an ``svchost`` process at the class NORMAL, and the lab gives that process ``DNS_CLIENT_CLASS``
+#: at the build (``WindowsLab._raise_dns_client``), as it gives its own servers (``say_ready``): the DNS path of the machine of the browser must answer within what the lab declares.
+DNS_CLIENT_SERVICE = "Dnscache"
+#: The class the lab gives the process of the DNS Client service, as .NET's ``ProcessPriorityClass`` names it (``High`` is HIGH_PRIORITY_CLASS, 0x80; never ``RealTime``).
+DNS_CLIENT_CLASS = "High"
+
+
+def dns_client_script(set_class: Optional[str] = None) -> str:
+    """The PowerShell of the DNS Client reading: ONE script, no double quote in it (``powershell()`` passes it on a command line). It finds the process of the service ``DNS_CLIENT_SERVICE`` (``Win32_Service``: ``ProcessId``,
+    0 for a service that does not run), lists the services that process hosts, reads its priority class, sets it to ``set_class`` when that is given (the text of an error is kept, never raised), and reads the class again
+    from a new ``Get-Process`` object. It prints one line of compressed JSON: ``service``, ``pid``, ``services``, ``before``, ``class``, ``error``. With ``set_class`` None the text has no assignment at all: it only reads."""
+    setting = ""
+    if set_class is not None:
+        setting = "try { $p = Get-Process -Id $id; $p.PriorityClass = '%s' } catch { $err = [string]$_.Exception.Message }; " % set_class
+    return ("$name = '%s'; $err = $null; $before = $null; $class = $null; $services = @(); $id = 0; "
+            "$svc = Get-CimInstance -ClassName Win32_Service | Where-Object { $_.Name -eq $name } | Select-Object -First 1; "
+            "if ($svc -and $svc.ProcessId) { $id = [int]$svc.ProcessId }; "
+            "if ($id -gt 0) { "
+            "$services = @(Get-CimInstance -ClassName Win32_Service | Where-Object { $_.ProcessId -eq $id } | ForEach-Object { [string]$_.Name }); "
+            "$before = [string](Get-Process -Id $id).PriorityClass; "
+            "%s"
+            "$class = [string](Get-Process -Id $id).PriorityClass }; "
+            "ConvertTo-Json -Compress -InputObject ([pscustomobject]@{ service = $name; pid = $id; services = $services; before = $before; class = $class; error = $err })"
+            % (DNS_CLIENT_SERVICE, setting))
+
+
+def dns_client_reading(set_class: Optional[str] = None, check: bool = True) -> Dict[str, Any]:
+    """What ``dns_client_script`` printed, as a dict (``service``, ``pid``, ``services`` (list), ``before``, ``class``, ``error``). With ``set_class`` None nothing is set. Raises ``LabError`` when the system printed no JSON."""
+    done = powershell(dns_client_script(set_class), check=check)
+    text = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else ""
+    try:
+        record = json.loads(text)
+    except ValueError as failure:
+        raise LabError("the DNS Client service was not read: PowerShell printed %r (%s: %s)" % (done.stdout.strip()[:200], type(failure).__name__, failure)) from failure
+    if not isinstance(record, dict):
+        raise LabError("the DNS Client service was not read: PowerShell printed %r" % done.stdout.strip()[:200])
+    services = record.get("services")
+    record["services"] = [] if services is None else ([str(services)] if isinstance(services, str) else [str(x) for x in services])
+    record["pid"] = int(record.get("pid") or 0)
+    return record
+
+
+def dns_path_of(description: Optional[Dict[str, Any]]) -> str:
+    """One sentence that names the DNS path of the machine of the browser, from the description of a lab (``World.description``: the key ``windows`` holds ``WindowsLab.state()``, the key ``linux`` ``LinuxLab.describe()``).
+    It is printed next to a Happy Eyeballs problem, so that whoever reads it knows which parts stand between the lab's DNS and the browser."""
+    description = description or {}
+    if description.get("windows") is not None:
+        record = (description["windows"] or {}).get("dns_client")
+        if not record:
+            return "the DNS Client service of Windows (%s) answers the browser's lookups, and the lab did not record it (tests/_dualstack_lab.py, WindowsLab._raise_dns_client)" % DNS_CLIENT_SERVICE
+        return ("the DNS Client service of Windows (%s, pid %s, in a process shared with the services %s), raised by the lab to %s at its build (tests/_dualstack_lab.py, WindowsLab._raise_dns_client; class before %s, "
+                "class read back at the build %s), between the getaddrinfo of the browser and the lab's DNS"
+                % (record.get("service", DNS_CLIENT_SERVICE), record.get("pid"), ", ".join(record.get("services") or []) or "none", DNS_CLIENT_CLASS, record.get("before"), record.get("class")))
+    if description.get("linux") is not None:
+        return ("the resolver of the C library in the namespace of the client, straight to the lab's DNS named in /etc/netns/<ns>/resolv.conf, with no service of the system between the getaddrinfo of the browser "
+                "and the lab's DNS")
+    return "the lab did not record its DNS path (no description of the lab)"
+
+
+#: The device of the lab made and removed through SetupAPI, the calls ``devcon install <inf> *MSLOOP`` and ``devcon remove *MSLOOP`` make (the windows-2025 runner image has no devcon.exe, and
+#: nothing is downloaded). Compiled by ``Add-Type`` in the PowerShell of ``powershell()``, so it is C# 5 (no ``?.``, no interpolation, no ``out var``) and holds no single quote (it is passed in a
+#: PowerShell here-string). The process must be 64-bit (``UpdateDriverForPlugAndPlayDevices`` refuses from WOW64): a 64-bit Python finds the 64-bit ``powershell.exe`` through the PATH, and the
+#: class says so when it is not.
+LOOPBACK_CSHARP = r"""
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class LabLoopback
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct SP_DEVINFO_DATA { public int cbSize; public Guid ClassGuid; public int DevInst; public IntPtr Reserved; }
+
+    const int DICD_GENERATE_ID = 0x1;
+    const int SPDRP_HARDWAREID = 0x1;
+    const int DIF_REMOVE = 0x5;
+    const int DIF_REGISTERDEVICE = 0x19;
+    const int DIGCF_PRESENT = 0x2;
+    const int INSTALLFLAG_FORCE = 0x1;
+    const int ERROR_INSUFFICIENT_BUFFER = 122;
+    const int ERROR_NO_MORE_ITEMS = 259;
+    const string HardwareId = "*MSLOOP";
+    static readonly IntPtr InvalidHandle = new IntPtr(-1);
+    static readonly Guid NetClass = new Guid("4d36e972-e325-11ce-bfc1-08002be10318");
+
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiGetINFClassW(string infName, ref Guid classGuid, StringBuilder className, int classNameSize, out int requiredSize);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr SetupDiCreateDeviceInfoList(ref Guid classGuid, IntPtr hwndParent);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiCreateDeviceInfoW(IntPtr deviceInfoSet, string deviceName, ref Guid classGuid, string deviceDescription, IntPtr hwndParent, int creationFlags, ref SP_DEVINFO_DATA deviceInfoData);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiSetDeviceRegistryPropertyW(IntPtr deviceInfoSet, ref SP_DEVINFO_DATA deviceInfoData, int property, byte[] propertyBuffer, int propertyBufferSize);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiGetDeviceRegistryPropertyW(IntPtr deviceInfoSet, ref SP_DEVINFO_DATA deviceInfoData, int property, out int propertyRegDataType, byte[] propertyBuffer, int propertyBufferSize, out int requiredSize);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiCallClassInstaller(int installFunction, IntPtr deviceInfoSet, ref SP_DEVINFO_DATA deviceInfoData);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr SetupDiGetClassDevsW(ref Guid classGuid, string enumerator, IntPtr hwndParent, int flags);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiEnumDeviceInfo(IntPtr deviceInfoSet, int memberIndex, ref SP_DEVINFO_DATA deviceInfoData);
+    [DllImport("setupapi.dll", SetLastError = true)]
+    static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
+    [DllImport("newdev.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwndParent, string hardwareId, string fullInfPath, int installFlags, [MarshalAs(UnmanagedType.Bool)] out bool rebootRequired);
+
+    static Exception Failure(string call)
+    {
+        int error = Marshal.GetLastWin32Error();
+        return new InvalidOperationException(call + " failed: Win32 error " + error + " (" + new Win32Exception(error).Message + ")");
+    }
+
+    static void Check(bool ok, string call)
+    {
+        if (!ok) { throw Failure(call); }
+    }
+
+    static SP_DEVINFO_DATA NewData()
+    {
+        SP_DEVINFO_DATA data = new SP_DEVINFO_DATA();
+        data.cbSize = Marshal.SizeOf(typeof(SP_DEVINFO_DATA));
+        return data;
+    }
+
+    static void Require64Bit()
+    {
+        if (IntPtr.Size != 8) { throw new InvalidOperationException("the process is 32-bit: UpdateDriverForPlugAndPlayDevices refuses from WOW64, run the 64-bit powershell.exe"); }
+    }
+
+    // What devcon install <inf> *MSLOOP does: the class of the INF, a device info of that class with a generated id, its hardware id, DIF_REGISTERDEVICE, then the driver of the INF.
+    // Whatever fails after the device was registered, the device is removed before the error goes out, so nothing is left.
+    public static void Install(string inf)
+    {
+        Require64Bit();
+        Guid classGuid = new Guid();
+        StringBuilder className = new StringBuilder(64);
+        int needed;
+        Check(SetupDiGetINFClassW(inf, ref classGuid, className, className.Capacity, out needed), "SetupDiGetINFClass(" + inf + ")");
+        IntPtr set = SetupDiCreateDeviceInfoList(ref classGuid, IntPtr.Zero);
+        if (set == InvalidHandle) { throw Failure("SetupDiCreateDeviceInfoList"); }
+        SP_DEVINFO_DATA data = NewData();
+        bool registered = false;
+        try
+        {
+            Check(SetupDiCreateDeviceInfoW(set, className.ToString(), ref classGuid, null, IntPtr.Zero, DICD_GENERATE_ID, ref data), "SetupDiCreateDeviceInfo(" + className + ")");
+            byte[] ids = Encoding.Unicode.GetBytes(HardwareId + "\0\0");
+            Check(SetupDiSetDeviceRegistryPropertyW(set, ref data, SPDRP_HARDWAREID, ids, ids.Length), "SetupDiSetDeviceRegistryProperty(SPDRP_HARDWAREID)");
+            Check(SetupDiCallClassInstaller(DIF_REGISTERDEVICE, set, ref data), "SetupDiCallClassInstaller(DIF_REGISTERDEVICE)");
+            registered = true;
+            bool reboot;
+            Check(UpdateDriverForPlugAndPlayDevicesW(IntPtr.Zero, HardwareId, inf, INSTALLFLAG_FORCE, out reboot), "UpdateDriverForPlugAndPlayDevices(" + HardwareId + ", " + inf + ")");
+            Console.WriteLine("installed " + HardwareId + " from " + inf + (reboot ? " (a reboot is requested; the adapter works without one)" : ""));
+        }
+        catch
+        {
+            if (registered) { SetupDiCallClassInstaller(DIF_REMOVE, set, ref data); }
+            throw;
+        }
+        finally
+        {
+            SetupDiDestroyDeviceInfoList(set);
+        }
+    }
+
+    static bool HasHardwareId(IntPtr set, ref SP_DEVINFO_DATA data)
+    {
+        int type;
+        int required;
+        SetupDiGetDeviceRegistryPropertyW(set, ref data, SPDRP_HARDWAREID, out type, null, 0, out required);
+        if (Marshal.GetLastWin32Error() != ERROR_INSUFFICIENT_BUFFER || required <= 0) { return false; }
+        byte[] buffer = new byte[required];
+        if (!SetupDiGetDeviceRegistryPropertyW(set, ref data, SPDRP_HARDWAREID, out type, buffer, buffer.Length, out required)) { return false; }
+        foreach (string id in Encoding.Unicode.GetString(buffer, 0, required).Split(new char[] { (char)0 }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(id, HardwareId, StringComparison.OrdinalIgnoreCase)) { return true; }
+        }
+        return false;
+    }
+
+    // The present devices of class Net that have the hardware id; with remove they are removed (DIF_REMOVE), as devcon remove does. Returns how many there are.
+    static int Visit(bool remove)
+    {
+        Guid net = NetClass;
+        IntPtr set = SetupDiGetClassDevsW(ref net, null, IntPtr.Zero, DIGCF_PRESENT);
+        if (set == InvalidHandle) { throw Failure("SetupDiGetClassDevs(Net)"); }
+        int found = 0;
+        string failed = "";
+        try
+        {
+            for (int index = 0; ; index++)
+            {
+                SP_DEVINFO_DATA data = NewData();
+                if (!SetupDiEnumDeviceInfo(set, index, ref data))
+                {
+                    if (Marshal.GetLastWin32Error() == ERROR_NO_MORE_ITEMS) { break; }
+                    throw Failure("SetupDiEnumDeviceInfo(" + index + ")");
+                }
+                if (!HasHardwareId(set, ref data)) { continue; }
+                found++;
+                if (remove && !SetupDiCallClassInstaller(DIF_REMOVE, set, ref data)) { failed += " " + Failure("SetupDiCallClassInstaller(DIF_REMOVE)").Message + ";"; }
+            }
+        }
+        finally
+        {
+            SetupDiDestroyDeviceInfoList(set);
+        }
+        if (failed.Length > 0) { throw new InvalidOperationException("devices with hardware id " + HardwareId + " not removed:" + failed); }
+        return found;
+    }
+
+    public static int Count() { return Visit(false); }
+
+    public static void Remove() { Console.WriteLine("removed " + Visit(true) + " device(s) with hardware id " + HardwareId); }
+}
+"""
+
+
+def loopback_script(call: str) -> str:
+    """The PowerShell that compiles ``LOOPBACK_CSHARP`` and runs ``call`` (one static method of ``LabLoopback``). The source holds no single quote: it goes in a literal here-string."""
+    assert "'" not in LOOPBACK_CSHARP
+    return "Add-Type -TypeDefinition @'\n" + LOOPBACK_CSHARP.strip("\n") + "\n'@\n" + call
+
+
+def install_loopback_adapter(inf: str) -> None:
+    """The Microsoft KM-TEST Loopback adapter made from ``inf``, as ``devcon install <inf> *MSLOOP`` makes it. A reboot request is not an error (the adapter works without one). Anything else is a ``LabError``
+    with what the script printed; a device the script registered before it failed is removed by the script."""
+    done = powershell(loopback_script("[LabLoopback]::Install('%s')" % inf.replace("'", "''")), check=False, timeout=300)
+    if done.returncode != 0:
+        raise LabError("installing %s from %s exited %d: %s %s" % (LOOPBACK_HARDWARE_ID, inf, done.returncode, done.stdout.strip(), done.stderr.strip()))
+
+
+def remove_loopback_adapters() -> None:
+    """Every present device with the hardware id of the loopback adapter removed, as ``devcon remove *MSLOOP`` does; the failure is not raised (the teardown is called twice and must not stop)."""
+    powershell(loopback_script("[LabLoopback]::Remove()"), check=False, timeout=300)
 
 
 #: What the Windows lab does not make, and why: configuration -> (why, what that costs). The probe and the tests of the matrix read it to say "not here" with the reason, never to skip silently.
@@ -924,17 +1261,89 @@ WINDOWS_WHY_OS: Dict[str, Tuple[str, str]] = {
 }
 
 
-def windows_addresses() -> List[Tuple[str, int]]:
-    """Every address of the Windows adapter, with its prefix length: the sites and the DNS, the addresses of the services (``_dualstack_services.addresses_to_hold``), the dual-stack home's
-    own addresses (its LAN legs, with their prefix) and the exit of its router (the public IPv4 address its NAT44 would show). The lab's addresses are hosts (/32, /128)."""
-    out: List[Tuple[str, int]] = [(SITE4, 32), (DNS4, 32), (SITE6, 128), (DNS6, 128)]
-    out += [(address, 32 if family == 4 else 128) for family, address in held_addresses()]
-    home = client(DUAL_STACK)
+def proxy_exits(router_label: str, label: str = DUAL_STACK) -> Tuple[str, ...]:
+    """The addresses the proxies of the router ``router_label`` (``px``, or ``CONTEXT_PROXY``) leave from towards the sites, for the families of the home ``label``, IPv4 first: the WAN legs of that router (``Router.wan4``,
+    ``Router.wan6``), the same addresses a site reads on Linux, where the namespace of the proxies holds them. On Windows the adapter holds them too (``windows_addresses``) and the proxies are given them as their
+    ``--declared-exits``, so a connection that crossed a proxy reaches the sites from an address of its own and never from the exit of the home the direct client has."""
+    families = client(label).families
+    wan = router(router_label)
+    return tuple(leg.client for family, leg in ((4, wan.wan4), (6, wan.wan6)) if leg is not None and family in families)
+
+
+def windows_addresses(label: str = DUAL_STACK) -> List[Tuple[str, int]]:
+    """Every address of the Windows adapter, with its prefix length, for the home ``label`` (the dual-stack home by default; ``cli4``, the home with IPv4 only, gives the cell ``direct-cli4``): the sites and the DNS,
+    the addresses of the services (``_dualstack_services.addresses_to_hold``), the home's own addresses (its LAN legs, with their prefix) and the exit of its router (the public IPv4 address its NAT44 would
+    show) and the exits of the two namespaces of proxies (``proxy_exits``: an address of their own for each family of the home, other than the exit of the home). The lab's addresses are hosts (/32, /128). A home with no IPv6 leg holds no IPv6 address at all: neither the site's nor the DNS's nor a service's."""
+    home = client(label)
+    families = home.families
+    out: List[Tuple[str, int]] = [(SITE4, 32), (DNS4, 32)] + ([(SITE6, 128), (DNS6, 128)] if 6 in families else [])
+    out += [(address, 32 if family == 4 else 128) for family, address in held_addresses(families)]
+    out += [(address, 32) for address in GATEWAY_ADDRESSES]
     out += [(leg.client, leg.prefix) for leg in (home.v4, home.v6) if leg is not None]
-    wan = router(home.router).wan4
+    wan = router(home.router).wan4 if home.router is not None else None
     if wan is not None:
         out.append((wan.client, 32))
+    for router_label in ("px", CONTEXT_PROXY):
+        out += [(address, 32 if ipaddress.ip_address(address).version == 4 else 128) for address in proxy_exits(router_label, label)]
     return list(dict.fromkeys(out))
+
+
+#: What the system says of the IPv6 addresses of its adapters, as ``ipv6_adapters`` reads it: one object for each network interface (the name, the type, the operational status) with the IPv6 addresses it holds.
+#: The same view of the machine as Firefox's: ``netwerk/system/win32/nsNotifyAddrListener.cpp`` walks the adapters, and an adapter that is up, is not the software loopback, and holds an IPv6 address that is neither
+#: link-local nor loopback makes the network an IPv6 one.
+IPV6_ADAPTERS_SCRIPT = (
+    "$rows = foreach ($n in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { "
+    "$v6 = @($n.GetIPProperties().UnicastAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetworkV6' } | ForEach-Object { [string]$_.Address.IPAddressToString }); "
+    "[pscustomobject]@{ name = [string]$n.Name; type = [string]$n.NetworkInterfaceType; status = [string]$n.OperationalStatus; addresses = $v6 } }; "
+    "ConvertTo-Json -Compress -Depth 4 -InputObject @($rows)")
+#: The type and the status the lab reads as the software loopback and as an adapter that is up (``NetworkInterfaceType.Loopback``, ``OperationalStatus.Up``).
+ADAPTER_LOOPBACK_TYPE, ADAPTER_UP_STATUS = "Loopback", "Up"
+
+
+def ipv6_adapters() -> List[Dict[str, Any]]:
+    """The adapters of this machine with their IPv6 addresses, as the system lists them now (``IPV6_ADAPTERS_SCRIPT``): ``name``, ``type``, ``status``, ``addresses`` (a list of text)."""
+    text = powershell(IPV6_ADAPTERS_SCRIPT).stdout.strip()
+    if not text:
+        return []
+    parsed = json.loads(text)
+    rows = [parsed] if isinstance(parsed, dict) else list(parsed)
+    for row in rows:
+        listed = row.get("addresses")
+        row["addresses"] = [] if listed is None else [listed] if isinstance(listed, str) else list(listed)
+    return rows
+
+
+def non_local_ipv6(adapters: Sequence[Dict[str, Any]]) -> List[Tuple[str, str]]:
+    """``(adapter, address)`` for each IPv6 address that makes the network an IPv6 one for Firefox on Windows: on an adapter that is up and is not the software loopback, an address that is neither link-local
+    nor loopback (the criterion of ``netwerk/system/win32/nsNotifyAddrListener.cpp``, the one of the head of this module)."""
+    found: List[Tuple[str, str]] = []
+    for adapter in adapters:
+        if adapter.get("status") != ADAPTER_UP_STATUS or adapter.get("type") == ADAPTER_LOOPBACK_TYPE:
+            continue
+        for text in adapter.get("addresses") or []:
+            address = ipaddress.ip_address(str(text).split("%", 1)[0])
+            if address.version == 6 and not (address.is_link_local or address.is_loopback):
+                found.append((str(adapter.get("name")), str(address)))
+    return found
+
+
+def mask_ipv6(address: str) -> str:
+    """An IPv6 address with all but its first two groups hidden (``2001:db8:x:x:x:x:x:x``): a report never carries a whole address of a machine."""
+    groups = ipaddress.ip_address(address).exploded.split(":")
+    return ":".join([format(int(g, 16), "x") for g in groups[:2]] + ["x"] * 6)
+
+
+def ipv4_only_problem(adapters: Sequence[Dict[str, Any]]) -> Optional[str]:
+    """None when no adapter that is up and is not the loopback holds an IPv6 address that is not link-local (the network is IPv4 only for Firefox on Windows), else the text that says where, what, how to correct it and the
+    rule, with each address masked (``mask_ipv6``)."""
+    found = non_local_ipv6(adapters)
+    if not found:
+        return None
+    return ("the lab is not IPv4-only (tests/_dualstack_lab.py, WindowsLab.check_ipv4_only): %s; "
+            "to fix: take the IPv6 address off the adapter, or run the cell on a machine whose adapters that are up hold no IPv6 address but a link-local one; "
+            "the rule: Firefox on Windows reads an adapter that is up, is not the loopback and has an IPv6 address that is not link-local as a network with IPv6 (netwerk/system/win32/nsNotifyAddrListener.cpp), "
+            "so on this machine the cell direct-cli4 would be a client with IPv6 that the lab calls a client without it"
+            % "; ".join("the adapter %r is up, is not the loopback, and holds the IPv6 address %s" % (name, mask_ipv6(address)) for name, address in found))
 
 
 #: The command that lists the request queues of the kernel's HTTP service (http.sys) with their process ids and registered URLs.
@@ -1074,12 +1483,14 @@ def stop_process(pid: int) -> None:
     powershell("Stop-Process -Id %d -Force; Wait-Process -Id %d -ErrorAction SilentlyContinue" % (pid, pid))
 
 
-def http_port_target() -> Tuple[List[str], int]:
-    """``(the addresses, the port)`` of the portal server (``_dualstack_services`` plan): the one service of the lab whose port is below 1024 and fixed, which http.sys can hold."""
+def http_port_target(families: Sequence[int]) -> Tuple[List[str], int]:
+    """``(the addresses, the port)`` of the portal server of ``families`` (the families of the lab, ``_dualstack_services`` plan): the services of the lab whose TCP port is below 1024 and fixed (the portal server and the plain
+    listener at the echoes, ``plan.echo_plain``, which listens on the same port 80) are held by http.sys at that port, and the portal addresses are the ones the lab checks. The addresses are those the lab holds: a lab of a home
+    with IPv4 only binds and checks no IPv6 address."""
     try:
         import _dualstack_services as services
 
-        plan = services.default_plan()
+        plan = services.default_plan(families=families)
         return list(plan.portal), plan.portal_port
     except (ImportError, AttributeError, ValueError, RuntimeError) as failure:
         raise LabError("the address and the port of the portal server: %s: %s" % (type(failure).__name__, failure)) from failure
@@ -1103,13 +1514,19 @@ def port_refusals(addresses: Sequence[str], port: int) -> List[str]:
 
 
 class WindowsLab:
-    """One KM-TEST loopback adapter with the lab's addresses, and a name-resolution policy rule for the zone. ``online`` (optional) is the probe's check that the runner is still on the
-    network, returning ``(reachable, detail)``; ``checks`` is the record of it after each step (empty without one)."""
+    """One KM-TEST loopback adapter with the lab's addresses, and a name-resolution policy rule for the root of the name space (every name goes to the lab's DNS, but ``RUNNER_NAMES``). ``online`` (optional) is the probe's check that the runner is still on the
+    network, returning ``(reachable, detail)``; ``checks`` is the record of it after each step (empty without one). ``label`` is the home the adapter stands for (the dual-stack one by default): the families of that home
+    are the families of the lab, and a lab of the home ``cli4`` holds IPv4 addresses only and is read back as IPv4-only (``check_ipv4_only``)."""
 
-    def __init__(self, online: Optional[Callable[[], Tuple[bool, str]]] = None) -> None:
+    def __init__(self, online: Optional[Callable[[], Tuple[bool, str]]] = None, label: str = DUAL_STACK) -> None:
         self.online = online
+        self.label = label
+        self.families = client(label).families
         self.checks: List[Dict[str, Any]] = []
         self.nrpt_rule: Optional[str] = None
+        self.nrpt_exceptions: Optional[str] = None
+        #: The record of the DNS Client service as ``_raise_dns_client`` left it (``dns_client_reading``: ``service``, ``pid``, ``services``, ``before``, ``class``, ``error``); None until the build made it.
+        self.dns_client: Optional[Dict[str, Any]] = None
         self.adapter_made = False
         #: Each holder of the portal's port the lab stopped (``_free_http_port``): the record of it, in ``state()``.
         self.freed: List[str] = []
@@ -1130,16 +1547,11 @@ class WindowsLab:
         import ctypes
 
         if not ctypes.windll.shell32.IsUserAnAdmin():
-            raise LabError("the Windows lab needs an administrator (devcon installs a device, the policy rule is machine-wide)")
-        devcon = find_devcon()
-        if devcon is None:
-            raise LabError("devcon.exe not found: searched %s" % "; ".join(DEVCON_PATTERNS))
+            raise LabError("the Windows lab needs an administrator (a device is installed, the policy rule is machine-wide)")
         self.check_online("start")
         inf = os.path.join(os.environ.get("windir", r"C:\Windows"), "inf", "netloop.inf")
         self.teardown()
-        done = run([devcon, "install", inf, LOOPBACK_HARDWARE_ID], check=False, timeout=300)
-        if done.returncode not in (0, 1):      # 1 is "installed, a reboot is wanted": the adapter works without one
-            raise LabError("devcon install %s %s exited %d: %s %s" % (inf, LOOPBACK_HARDWARE_ID, done.returncode, done.stdout.strip(), done.stderr.strip()))
+        install_loopback_adapter(inf)
         self.adapter_made = True
         self._wait_for_adapter()
         self.check_online("the adapter was made")
@@ -1149,16 +1561,27 @@ class WindowsLab:
         self.check_online("the port of the portal server was freed")
         self._nrpt()
         self.check_online("the name-resolution rule was added")
+        self._raise_dns_client()
+        self.check_online("the DNS Client service was raised")
+        if 6 not in self.families:
+            self.check_ipv4_only()
+
+    def check_ipv4_only(self) -> None:
+        """The precondition of a lab with no IPv6, measured from the system and never skipped: no adapter that is up and is not the loopback holds an IPv6 address that is not link-local (``ipv4_only_problem``,
+        the criterion of Firefox on Windows). Where one does, the lab is not built: ``LabError`` with the text of the problem, each address masked."""
+        problem = ipv4_only_problem(ipv6_adapters())
+        if problem is not None:
+            raise LabError(problem)
 
     def _save_netsh(self, when: str, text: str) -> None:
-        """The text of netsh as it was printed, ``netsh-requestq-<when>.txt`` in the folder of the report of the part (``DUALSTACK_REPORT_DIR``, uploaded with it); nothing is written when the variable is not
-        set, and a folder that cannot be written is said on stderr and does not stop the build."""
+        """The text of netsh as it was printed, ``netsh-requestq-<when>.txt`` in the folder of the report of the part (``DUALSTACK_REPORT_DIR``, uploaded with it), ``netsh-requestq-<when>-<home>.txt`` for the lab of a home that is
+        not the dual-stack one (a part that builds two labs keeps the text of each); nothing is written when the variable is not set, and a folder that cannot be written is said on stderr and does not stop the build."""
         folder = os.environ.get(REPORT_DIR_VARIABLE)
         if not folder:
             return
         try:
             Path(folder).mkdir(parents=True, exist_ok=True)
-            with open(Path(folder) / ("netsh-requestq-%s.txt" % when), "w", encoding="utf-8", newline="") as handle:
+            with open(Path(folder) / ("netsh-requestq-%s%s.txt" % (when, "" if self.label == DUAL_STACK else "-" + self.label)), "w", encoding="utf-8", newline="") as handle:
                 handle.write(text)
         except OSError as failure:
             print("the lab could not save the netsh text (%s) in %s: %s" % (when, folder, failure), file=sys.stderr, flush=True)
@@ -1171,7 +1594,7 @@ class WindowsLab:
         Then netsh is read again and must show no URL on the port, else the lab stops (``LabError``) with the whole text of netsh; then a bind must work. A process that runs the job (this one, any
         ancestor of it, a runner agent) or the System process is never stopped; a shared svchost is stopped through its services, because the registration belongs to the process. The text of netsh,
         before and after, is saved in the folder of the report."""
-        addresses, port = http_port_target()
+        addresses, port = http_port_target(self.families)
         own = ancestor_pids()
         before = netsh_request_queues()
         self._save_netsh("before", before)
@@ -1228,7 +1651,7 @@ class WindowsLab:
             raise LabError("the adapter %r did not come up in %.0f s (last: %r)" % (ADAPTER_DESCRIPTION, seconds, seen[-1] if seen else ""))
 
     def _addresses(self, seconds: float = 120.0) -> None:
-        wanted = windows_addresses()
+        wanted = windows_addresses(self.label)
         lines = ["Set-NetIPInterface -InterfaceAlias '%s' -AddressFamily IPv4 -Dhcp Disabled -DadTransmits 0" % ADAPTER_ALIAS,
                  "Set-NetIPInterface -InterfaceAlias '%s' -AddressFamily IPv6 -DadTransmits 0 -RouterDiscovery Disabled" % ADAPTER_ALIAS]
         for address, prefix in wanted:
@@ -1249,14 +1672,55 @@ class WindowsLab:
             raise LabError("the addresses of the adapter were not all preferred in %.0f s (last: %s)" % (seconds, state[-1] if state else ""))
 
     def _nrpt(self) -> None:
-        # The rule sends the names of the zone (.test), the hosts the core asks where it leaves from and the names of the connectivity service of Firefox (example.org, cloudflare-dns.com, firefox-portal-detection.com,
-        # ipv4only.arpa) to the lab's DNS (IPv4 address): without a name in it the runner would ask the internet for that name. The DNS client cache is cleared so nothing answered before the rule is served after it.
-        namespaces = ",".join("'%s'" % n for n in [ZONE_SUFFIX] + echo_host_names() + connectivity_host_names())
-        out = powershell("(Add-DnsClientNrptRule -Namespace %s -NameServers '%s' -PassThru).Name" % (namespaces, DNS4)).stdout.strip()
+        # One rule for the root of the name space ("."): every name the system asks is sent to the lab's DNS (IPv4 address), which answers the names of the zone (the sites, the echo hosts, the connectivity
+        # hosts of Firefox, the two production names of Mozilla that Nimbus needs) and refuses and logs every other. A name the browser asks that the lab does not know is therefore in the log of the lab's DNS
+        # (the names detector reads it), and no name leaves for the internet by a path the rule did not cover. The only names that keep the resolvers of the runner are ``RUNNER_NAMES`` (the runner's own
+        # services); the resolvers are read BEFORE the rule is added. The DNS client cache is cleared so nothing answered before the rule is served after it.
+        exceptions = list(RUNNER_NAMES)
+        resolvers: List[str] = []
+        if exceptions:
+            seen = powershell("@(Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -ne '%s' } | ForEach-Object { $_.ServerAddresses } | Select-Object -Unique) | ConvertTo-Json -Compress"
+                              % ADAPTER_ALIAS).stdout.strip()
+            parsed = json.loads(seen) if seen else []
+            resolvers = [parsed] if isinstance(parsed, str) else list(parsed)
+            if not resolvers:
+                raise LabError("the runner names %s keep the resolvers of the runner, and the machine has none to give them" % ", ".join(exceptions))
+        out = powershell("(Add-DnsClientNrptRule -Namespace '.' -NameServers '%s' -Comment '%s' -PassThru).Name" % (DNS4, NRPT_COMMENT)).stdout.strip()
         if not out:
             raise LabError("Add-DnsClientNrptRule returned no rule name")
         self.nrpt_rule = out.splitlines()[-1].strip()
+        if exceptions:
+            names = ",".join("'%s'" % n for n in exceptions)
+            kept = powershell("(Add-DnsClientNrptRule -Namespace %s -NameServers %s -Comment '%s' -PassThru).Name"
+                              % (names, ",".join("'%s'" % r for r in resolvers), NRPT_COMMENT)).stdout.strip()
+            if not kept:
+                raise LabError("Add-DnsClientNrptRule returned no rule name for the names of the runner")
+            self.nrpt_exceptions = kept.splitlines()[-1].strip()
         powershell("Clear-DnsClientCache")
+
+    def _raise_dns_client(self) -> None:
+        """The process of the DNS Client service (``Dnscache``) is given the class ``DNS_CLIENT_CLASS``, and the class is read back from the system in a new object. Every name the browser asks goes ``getaddrinfo`` -> that
+        service -> the lab's DNS (the rule of ``_nrpt``); the lab's DNS answers in under a millisecond and its servers are HIGH (``say_ready``), and the service is NORMAL: in the startup burst of the browser, with every vCPU
+        busy with threads at priority 9 and 10, its ready threads did not run for 13 to 35 ms (e2e run 50238666671) and the AAAA answer reached Happy Eyeballs after its timer. The class is put back at the teardown
+        (``teardown(dns_client=...)``) if the process is still the same. The browser is not touched. ``LabError`` when there is no process, the set failed, a run of PowerShell failed or the class read back is not the wanted one."""
+        problem: Optional[str] = None
+        try:
+            self.dns_client = dns_client_reading()      # first a reading that sets nothing: the class before is kept at once, so that the teardown can put it back even if the call that raises it fails
+            self.dns_client = dns_client_reading(DNS_CLIENT_CLASS)
+        except Exception as failure:      # noqa: BLE001  the run of PowerShell failed, or printed no JSON: the lab is not built, with what was read until then
+            problem = "the system failed: %s: %s" % (type(failure).__name__, failure)
+        record = self.dns_client
+        if problem is None and record is not None and (record["pid"] <= 0 or record.get("error") or record.get("class") != DNS_CLIENT_CLASS):
+            problem = record.get("error") or "none"
+        if problem is not None:
+            pid = record["pid"] if record is not None else "unknown"
+            raise LabError(
+                "the lab was not built, no finding about ours: the process of the DNS Client service is not at the class %s (tests/_dualstack_lab.py, WindowsLab._raise_dns_client): service %s, pid %s%s, "
+                "services in that process: %s, class before %s, class read back %s, error: %s; "
+                "to fix: run the lab as an administrator on a machine where the service %s runs and its process can be given a priority class (Get-Process -Id <pid>).PriorityClass = '%s'; "
+                "the rule: the DNS path of the client machine must answer within what the lab declares, so the process of the DNS Client service stands above the browser, as the servers of the lab do (say_ready)"
+                % (DNS_CLIENT_CLASS, record.get("service") if record is not None else DNS_CLIENT_SERVICE, pid, " (no process)" if pid == 0 else "", ", ".join(record["services"]) if record is not None and record["services"] else "none",
+                   record.get("before") if record is not None else None, record.get("class") if record is not None else None, " ".join(problem.split()), DNS_CLIENT_SERVICE, DNS_CLIENT_CLASS))
 
     def diagnose(self, names: Sequence[str]) -> Dict[str, Any]:
         """Resolve-DnsName of each name (A and AAAA) as Windows answers it, and the adapter as Windows lists it. Reported, never judged."""
@@ -1293,19 +1757,38 @@ class WindowsLab:
         return "\n".join(parts)
 
     def state(self) -> Dict[str, Any]:
-        return {"nrpt_rule": self.nrpt_rule, "adapter_made": self.adapter_made, "freed": list(self.freed), "kept": list(self.kept)}
+        return {"nrpt_rule": self.nrpt_rule, "nrpt_exceptions": self.nrpt_exceptions, "runner_names": list(RUNNER_NAMES), "adapter_made": self.adapter_made, "label": self.label, "families": list(self.families), "freed": list(self.freed), "kept": list(self.kept),
+                "dns_client": self.dns_client}
+
+    @staticmethod
+    def _restore_dns_client(record: Optional[Dict[str, Any]]) -> None:
+        """The class that ``record`` says the process of the DNS Client service had before the lab, set back if the service still runs in that same process (a service that was restarted is another process, left as it is)."""
+        if not record or not record.get("pid") or not record.get("before"):
+            return
+        try:
+            now = dns_client_reading(check=False)
+            if now["pid"] != record["pid"]:
+                return
+            if now.get("class") == record["before"]:
+                return
+            back = dns_client_reading(str(record["before"]), check=False)
+            if back.get("error") or back.get("class") != record["before"]:
+                print("the lab could not put the class of the DNS Client service back (pid %s, wanted %s, read %s): %s" % (record["pid"], record["before"], back.get("class"), back.get("error") or "no error"), file=sys.stderr, flush=True)
+        except Exception as failure:      # noqa: BLE001  a teardown goes on whatever this step meets
+            print("the lab could not put the class of the DNS Client service back (pid %s, wanted %s): %s: %s" % (record.get("pid"), record.get("before"), type(failure).__name__, failure), file=sys.stderr, flush=True)
 
     @classmethod
-    def teardown(cls, nrpt_rule: Optional[str] = None) -> None:
-        """The policy rule (the named one, and any rule for the zone), then the adapter, removed; safe to call twice."""
+    def teardown(cls, nrpt_rule: Optional[str] = None, dns_client: Optional[Dict[str, Any]] = None) -> None:
+        """The policy rules (the named one, every rule the lab tagged, and any rule for the zone), then the adapter, removed; safe to call twice. With ``dns_client`` (``WindowsLab.dns_client``) the class the process of
+        the DNS Client service had before the lab raised it is set back, when the service still runs in the process the record names; a failure of that is said on the standard error and never stops the teardown."""
         if sys.platform != "win32":
             return
+        cls._restore_dns_client(dns_client)
         if nrpt_rule:
             powershell("Remove-DnsClientNrptRule -Name '%s' -Force -ErrorAction SilentlyContinue" % nrpt_rule, check=False)
-        powershell("Get-DnsClientNrptRule | Where-Object { $_.Namespace -contains '%s' } | ForEach-Object { Remove-DnsClientNrptRule -Name $_.Name -Force }; Clear-DnsClientCache" % ZONE_SUFFIX, check=False)
-        devcon = find_devcon()
-        if devcon is not None:
-            run([devcon, "remove", LOOPBACK_HARDWARE_ID], check=False, timeout=300)
+        powershell("Get-DnsClientNrptRule | Where-Object { $_.Comment -eq '%s' -or $_.Namespace -contains '%s' } | ForEach-Object { Remove-DnsClientNrptRule -Name $_.Name -Force }; Clear-DnsClientCache"
+                   % (NRPT_COMMENT, ZONE_SUFFIX), check=False)
+        remove_loopback_adapters()
 
 
 def write_json(path: Path, value: Any) -> None:
@@ -1313,8 +1796,165 @@ def write_json(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+#: How many worker threads a server process of the lab starts before it accepts a connection (``Workers``). A thread that is born while the browser under test starts its own processes is slow (33 to 84 ms
+#: after the accept in first visits, up to 313 ms measured) and a thread that is already running is not, so a connection, a request or a held answer is handed to a worker that lives already. The most
+#: connections the services process held at once in the dual-stack runs on Windows was 6 (run 50171945166): the pool is at least twice that, and never fewer than 32 for a process.
+WORKERS = 32
+
+
+def note_to_stderr(record: Dict[str, Any]) -> None:
+    """The ``note`` of a pool that has no log of its own: one JSON line on the standard error of the server process (the file ``ServerProcess`` keeps), never in a log that is read as records of the server."""
+    print(json.dumps(record, sort_keys=True), file=sys.stderr, flush=True)
+
+
+class Job:
+    """What ``Workers.run`` returns: the handle of one job, with the parts of ``threading.Thread`` its owners use. ``name`` is the name the job had as a thread, ``is_alive`` is true until the job has ended and
+    ``join`` waits for its end (a job that joins itself returns at once, as the guards of its owners do not wait for themselves)."""
+
+    def __init__(self, name: str, target: Callable[..., Any], args: Tuple[Any, ...]) -> None:
+        self.name = name
+        self._target, self._args = target, args
+        self._done = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def is_alive(self) -> bool:
+        return not self._done.is_set()
+
+    def is_current(self) -> bool:
+        """True when the calling thread is the worker that runs this job (the ``thread is threading.current_thread()`` of the owners)."""
+        return self._thread is threading.current_thread()
+
+    def join(self, timeout: Optional[float] = None) -> None:
+        if self.is_current():
+            return
+        self._done.wait(timeout)
+
+
+class _Worker:
+    def __init__(self, pool: "Workers", index: int) -> None:
+        self.wake = threading.Event()
+        self.job: Optional[Job] = None
+        self.thread = threading.Thread(target=pool._work, args=(self,), name="lab-%s-worker-%d" % (pool.name, index), daemon=True)
+        self.idle_name = self.thread.name
+
+
+class Workers:
+    """The threads a server process of the lab serves its connections with, all born before the server says READY.
+
+    ``start`` starts ``size`` daemon threads and returns when they all run. ``run(target, name, *args)`` hands the job to an idle worker at once (a stack of idle workers, each with its own event: no queue, so a job
+    never waits for another). When every worker is busy a new one is created WITH the job, started, and stays in the pool; that birth is reported to ``note`` (``{"service": "workers", "event": "born", "pool", "job",
+    "workers", "wall_ns"}``): it is the one thing that can make a connection late, and it is never silent. While a worker runs a job its thread has the name of the job, and it has its idle name after. A job that
+    raises is reported as an exception in a thread is (``threading.excepthook``) and the worker goes back to idle.
+
+    ``stop(timeout)`` takes no new job and ends every idle worker and every worker whose job ends during the stop, joining them; a worker that is still in its job is not waited for (its owner joins its own jobs
+    with its own deadline) and leaves when the job ends. It returns the names of the workers that did not end within ``timeout``.
+
+    Thread-local state of a job: a worker serves many jobs, so a ``threading.local`` that a job sets must be reset by the job at its start and at its end (``ZoneServer._serve`` does)."""
+
+    def __init__(self, pool: str, note: Callable[[Dict[str, Any]], None], size: int = WORKERS) -> None:
+        self.name, self._note, self._size = pool, note, size
+        self._lock = threading.Lock()
+        self._all: List[_Worker] = []
+        self._idle: List[_Worker] = []
+        self._leaving: List[_Worker] = []
+        self._started = False
+        self._stopping = False
+
+    @property
+    def workers(self) -> int:
+        """How many workers the pool has now (``size`` after ``start``, more after a birth)."""
+        with self._lock:
+            return len(self._all)
+
+    def start(self) -> None:
+        with self._lock:
+            if self._started:
+                raise RuntimeError("the workers %r are started already" % self.name)
+            self._started = True
+            made = [_Worker(self, index) for index in range(self._size)]
+            self._all.extend(made)
+        for worker in made:
+            worker.thread.start()      # returns once the thread runs
+        with self._lock:
+            self._idle.extend(made)
+
+    def run(self, target: Callable[..., Any], name: str, *args: Any) -> Job:
+        job = Job(name, target, args)
+        born: Optional[int] = None
+        with self._lock:
+            if not self._started or self._stopping:
+                raise RuntimeError("the workers %r are %s" % (self.name, "stopped" if self._started else "not started"))
+            worker = self._idle.pop() if self._idle else None
+            if worker is None:
+                worker = _Worker(self, len(self._all))
+                self._all.append(worker)
+                born = len(self._all)
+            worker.job, job._thread = job, worker.thread
+        worker.wake.set()
+        if born is not None:
+            try:
+                worker.thread.start()
+            except BaseException:
+                with self._lock:
+                    self._all.remove(worker)
+                raise
+            try:
+                self._note({"service": "workers", "event": "born", "pool": self.name, "job": name, "workers": born, "wall_ns": time.time_ns()})
+            except Exception as failure:  # noqa: BLE001 - a note that cannot be written must not take the job with it
+                print("the note of a worker born in %r was not written: %r" % (self.name, failure), file=sys.stderr, flush=True)
+        return job
+
+    def _work(self, worker: _Worker) -> None:
+        thread = threading.current_thread()
+        while True:
+            worker.wake.wait()
+            worker.wake.clear()
+            job = worker.job
+            worker.job = None
+            if job is None:
+                return
+            thread.name = job.name
+            try:
+                job._target(*job._args)
+            except BaseException:  # noqa: BLE001 - reported as a thread reports it; the worker lives on
+                try:
+                    threading.excepthook(threading.ExceptHookArgs((*sys.exc_info(), thread)))      # type: ignore[arg-type]
+                except Exception:  # noqa: BLE001
+                    pass
+            finally:
+                thread.name = worker.idle_name
+            with self._lock:
+                leaves = self._stopping
+                if leaves:
+                    self._leaving.append(worker)
+                else:
+                    self._idle.append(worker)      # idle again BEFORE the job counts as ended: whoever saw the job end finds this worker free
+            job._done.set()
+            if leaves:
+                return
+
+    def stop(self, timeout: float) -> List[str]:
+        deadline = time.monotonic() + timeout
+        with self._lock:
+            self._stopping = True
+            ending = list(self._idle)
+            self._idle.clear()
+        for worker in ending:
+            worker.wake.set()      # no job: the worker ends
+        with self._lock:
+            ending += self._leaving
+        survivors: List[str] = []
+        for worker in ending:
+            if worker.thread is threading.current_thread():
+                continue
+            worker.thread.join(max(0.0, deadline - time.monotonic()))
+            if worker.thread.is_alive():
+                survivors.append(worker.thread.name)
+        return survivors
+
+
 class JsonLog:
-    """One JSON object per line, written and flushed under a lock (the record of a server read by the probe after the server is closed)."""
+    """One JSON object per line, written and flushed under a lock that holds for the threads of this process only (the record of a server, read by ``read_jsonl`` from the process of the probe, while the server is open or after it is closed). A record exists in the log once its newline is written: a reader of another process can see the end of the file between the text of a record and its newline, and ``read_jsonl`` leaves that last, unfinished line out."""
 
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1328,21 +1968,35 @@ class JsonLog:
 
 
 def read_jsonl(path: Path) -> List[Dict[str, Any]]:
-    """The records of a server's log (one JSON object per line); no file is no record."""
+    """The whole records of a server's log (one JSON object per line); no file is no record.
+
+    A record exists once its newline is written, and the server writes while the probe reads (the log of the lab's sites is read at every visit, while the server runs, from another process): what follows the
+    last newline is a record still being written, which the next reading will see whole, and it is left out. A whole line that is not JSON is an error."""
     if not path.is_file():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    text = path.read_text(encoding="utf-8")
+    whole = text[: text.rfind("\n") + 1]
+    return [json.loads(line) for line in whole.splitlines() if line.strip()]
 
 
 #: The field the DNS trap writes (true) in the record of a question of Firefox's connectivity service, which the trap answers: a question the browser asks of the system's resolver at any road, which a retail
 #: Firefox behind a proxy asks of the resolver of its home too. Every other record of the trap is a leak.
 TRAP_CONNECTIVITY_FIELD = "connectivity"
+#: The field the DNS trap writes (true) in the record of a question for the host name of a gateway (``_dualstack_services.GATEWAY_HOST``), which the trap answers: a user's browser (retail or ours) that is given its proxy BY NAME
+#: asks that name of the resolver of its own machine, the home's, and is answered; it is no leak of a name the proxy should resolve.
+TRAP_GATEWAY_FIELD = "gateway"
 
 
 def trap_queries(records: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """``(the leaks, the questions of the connectivity service)`` of the records of the DNS trap: the second are the ones it answered and marked ``TRAP_CONNECTIVITY_FIELD``."""
+    """``(the leaks, the questions of the connectivity service)`` of the records of the DNS trap: the second are the ones it answered and marked ``TRAP_CONNECTIVITY_FIELD``. A question for the name of a gateway
+    (``TRAP_GATEWAY_FIELD``, ``trap_gateway_queries``) is neither."""
     service = [r for r in records if r.get(TRAP_CONNECTIVITY_FIELD) is True]
-    return [r for r in records if r.get(TRAP_CONNECTIVITY_FIELD) is not True], service
+    return [r for r in records if r.get(TRAP_CONNECTIVITY_FIELD) is not True and r.get(TRAP_GATEWAY_FIELD) is not True], service
+
+
+def trap_gateway_queries(records: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The questions of the records of the DNS trap that it answered and marked ``TRAP_GATEWAY_FIELD``: the browser asking the name of its proxy."""
+    return [r for r in records if r.get(TRAP_GATEWAY_FIELD) is True]
 
 
 def resolve_families(name: str, port: int) -> Dict[str, Any]:

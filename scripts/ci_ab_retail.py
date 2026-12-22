@@ -41,7 +41,7 @@ import ci_ab_host as host  # noqa: E402
 REASON = "real window, decided 01/12"
 #: The reason of a row whose source is the retail capture made on the HIDDEN DESKTOP the core creates (`--hidden-desktop`): the difference is the desktop's, not the window's.
 REASON_HIDDEN = "hidden desktop"
-#: The capture of retail on the core's hidden desktop says so in its `mode` (the recorder of RetailCaptures); a capture made without it is the real window's.
+#: The capture of retail on the core's hidden desktop says so in its `mode` (the recorder of the retail captures); a capture made without it is the real window's.
 HIDDEN_MODE = "hidden desktop"
 RETAIL_LABEL = "retail"
 #: What a fresh profile of a retail Firefox does that a user's does not repeat and that is no trace of a window: the welcome page and the default-browser question. They are written in the
@@ -345,6 +345,10 @@ NOTE_GTK_SETTINGS = "a real window initialises GtkSettings; every page-visible k
 NOTE_FONTCONFIG = "the published engine reads the host's fontconfig tree and the candidate never does: cause commit bddc7de757 (engine, the empty fontconfig)"
 NOTE_XDG = "cause core #384 (the GTK environment)"
 NOTE_NOT_TRACED = "not traced"
+NOTE_UPDATE_VERSION = ("only the host reads it (the update state files under ProgramData), no page can read it; stock 159 and firefox-74 read update.status and update.version on windows-2025, "
+                       "the candidate reads only update.status; first seen in run 49951965644")
+NOTE_SAPI = ("only the host reads it (the speech runtime of Windows, loaded by the parent process of the candidate, whose speech service forwards a speak request to the speech service of the host), "
+             "no page can read the modules a process loads; the published engine does not load it in the journey; first seen in run 50675546842")
 #: (pattern of the normalised name of the leaf (`host.normalise_leaf`: a backslash for each `/`, `<profile>` for the home folder of the run), (published, candidate) the row is declared in, the note naming the cause).
 #: The first rule that matches names the leaf; a leaf that none matches is refused.
 HOST_ONLY_RULES = (
@@ -358,6 +362,10 @@ HOST_ONLY_RULES = (
     (re.compile(r"^<profile>\\\.config\\mozilla\\firefox\\(Crash Reports|Pending Pings)(\\.*)?$"), ("present", "absent"), NOTE_NOT_TRACED),
     (re.compile(r"^<profile>\\\.config\\mozilla\\firefox\\profiles\.ini$"), ("present", "absent"), NOTE_NOT_TRACED),
     (re.compile(r"^\\proc(\\(N|self))?$"), ("absent", "present"), NOTE_NOT_TRACED),
+    # Windows: the update service's state of the staged engine folder (the folder is the same for both sides, so is the hash of its path).
+    (re.compile(r"^c:\\programdata\\mozilla-1de4eec8-1241-4177-a864-e594e8d1fb38\\updates\\[0-9a-f]{16}\\updates\\0\\update\.version$"), ("present", "absent"), NOTE_UPDATE_VERSION),
+    # Windows: the speech runtime the parent process of the candidate loads (the voices; the speech service of the host answers `speak`).
+    (re.compile(r"^c:\\windows\\system32\\speech\\common\\sapi\.dll$"), ("absent", "present"), NOTE_SAPI),
 )
 
 
@@ -443,7 +451,7 @@ def main(argv=None) -> int:
     d = sub.add_parser("derive")
     d.add_argument("--diff", type=Path, required=True)
     d.add_argument("--retail", type=Path, required=True)
-    d.add_argument("--capture", required=True, help="the path of the capture in RetailCaptures")
+    d.add_argument("--capture", required=True, help="the path of the capture in the captures repository")
     d.add_argument("--expected", type=Path, default=host.EXPECTED_FILE)
     d.add_argument("--user-root", default=None, help="the folder that holds the profile folders on the machine of the A/B run, when its diff.json does not say (user_root)")
     d.add_argument("--hidden-desktop", action="store_true", help="the capture is retail on the core's hidden desktop (its mode says so): the rows carry the reason %r" % REASON_HIDDEN)

@@ -139,6 +139,9 @@ def test_the_permission_is_not_granted_by_us():
 # -- the sync and the async wrappers: new_context and new_page ---------------------------------------------------
 
 class _StubContext:
+    def on(self, event, handler):
+        pass
+
     def new_page(self, **kw):
         return object()
 
@@ -225,6 +228,7 @@ def test_a_remote_clients_context_gets_the_declared_position_and_its_own_wins():
 
     class _Browser:
         guid = "browser"
+        live = None     # the real dispatcher always has it (`BrowserDispatcher.live`): None is a launch with no persona file
 
     endpoint = remote.RemoteEndpoint.__new__(remote.RemoteEndpoint)
     endpoint.context_defaults = dict(defaults)

@@ -1,8 +1,8 @@
 # Input of the gate lock; `python scripts/ci_py_lock.py` writes it and gate.txt from the sources below. Wrapper-owned (ci-03), read at the wrapper_ref.
 # python-version: 3.11
 # exclude-newer: 2026-11-25T00:00:00Z
-# wrapper: pyproject.toml sha256 01f6ac49fe33d90232ca9ce180e8666900e982fb088d53b6d953d6230f2f17c5 (at generation); its dependencies without invisible_core, and its `dev` extra
-# core: invisible_core==74.88.0, tag v74.88.0, pyproject.toml sha256 5f927e2ee9a10a1cbb4ec34ce3268508a95ebfe83bd15785256771316dad1adf (at generation); the core is a wheel of ours, only what it depends on is locked
+# wrapper: pyproject.toml sha256 47e0d34bbd0df53592d136b78d8ae8a5514b751360b872138f1e1367cfab425b (at generation); its dependencies without invisible_core, and its `dev` extra
+# core: invisible_core==77.91.0, tag v77.91.0, pyproject.toml sha256 5173b911d92922554ff71ce434229f02425d8744c3218f0ecf114d65eeaab51d (at generation); the core is a wheel of ours, only what it depends on is locked
 # core-requires: platformdirs>=4 | psutil>=5.9 | requests[socks]>=2.31 | maxminddb>=2.2 | tzdata>=2024.1
 # playwright: 1.61.0 from scripts/playwright_pin.txt (the stock client the gate drives the engine with)
 # cryptography: 44.0.3 (the lab's PKI)

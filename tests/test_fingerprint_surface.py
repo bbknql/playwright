@@ -18,8 +18,8 @@ Detector libraries studied (all FOSS, MIT-licensed):
   - a public classic-harness test page        - the classic Puppeteer harness
 
 Everything runs against `about:blank` with NO network and NO proxy. The
-suite is intended to be part of the release-gate: pre-push hook runs
-`pytest -m e2e` and these tests must be green on every release.
+suite is intended to be part of the release-gate: the e2e round on GitHub runs
+`pytest -m e2e` (the pre-push runs no test) and these tests must be green on every release.
 
 Run only this file:
     pytest tests/test_fingerprint_surface.py -m e2e -v
@@ -320,13 +320,16 @@ def test_webgl_readpixels_no_masking_signature(page):
 # the engine hooks fingerprint/screen-window/screen: nsScreen.cpp, nsPresContext.cpp)
 # ===========================================================================
 
-#: A screen no runner has: 2731x1537, a 41 px taskbar, 30-bit colour, at scale 1.0.
-_DECLARED_SCREEN = {"screen.width": 2731, "screen.height": 1537, "screen.taskbar_px": 41,
+#: A screen no runner has: 2731x1537, a taskbar that hides, 30-bit colour, at scale 1.0. The taskbar pin is in CSS pixels, and a
+#: Windows 11 taskbar is 48 at every scale or it hides, and then the work area is the whole screen
+#: (https://learn.microsoft.com/dotnet/api/system.windows.forms.screen.workingarea: "WorkingArea will return the entire area of
+#: the screen if the Windows Taskbar is set to Auto-Hide"): 0 is that taskbar, and 41 is a taskbar no Windows 11 draws.
+_DECLARED_SCREEN = {"screen.width": 2731, "screen.height": 1537, "screen.taskbar_px": 0,
                     "screen.color_depth": 30, "screen.dpr": 1.0}
 
 #: Another screen no runner has, for the control: the wrapper hands the declared screen to the browser by two roads (the prefs and
 #: the screen of the context that Juggler emulates), so a launch with the prefs at 0 still reads the pinned screen.
-_OTHER_SCREEN = {"screen.width": 2623, "screen.height": 1411, "screen.taskbar_px": 37,
+_OTHER_SCREEN = {"screen.width": 2623, "screen.height": 1411, "screen.taskbar_px": 48,
                  "screen.color_depth": 24, "screen.dpr": 1.0}
 
 _READ_SCREEN = """() => ({width: screen.width, height: screen.height, availWidth: screen.availWidth,
@@ -345,8 +348,9 @@ def _read_screen(firefox_binary, pin=_DECLARED_SCREEN):
 def test_a_declared_screen_that_no_runner_has_is_what_the_page_reads(firefox_binary):
     """The page reads the screen the core declares (nsScreen::GetRect, GetAvailRect, PixelDepth), not the host's.
 
-    The available height is the declared height less the declared taskbar (2731x1537, taskbar 41, depth 30 -> availWidth
-    2731, availHeight 1496). The control is a launch declared with ANOTHER screen (2623x1411, taskbar 37, depth 24: the wrapper
+    The available height is the declared height less the declared taskbar (2731x1537, a taskbar that hides, 0, depth 30 ->
+    availWidth 2731, availHeight 1537). The control is a launch declared with ANOTHER screen (2623x1411, a docked taskbar of
+    48, depth 24: the wrapper
     hands the declared screen to the browser by two roads, so the absent declaration is not a control): the page reads that one, and
     none of the first declaration's numbers.
     """
@@ -354,11 +358,11 @@ def test_a_declared_screen_that_no_runner_has_is_what_the_page_reads(firefox_bin
 
     # The module's `page` fixture keeps a sync client open in this thread: a second browser needs a thread of its own.
     declared = in_a_thread_of_its_own(lambda: _read_screen(firefox_binary))
-    assert declared == {"width": 2731, "height": 1537, "availWidth": 2731, "availHeight": 1537 - 41,
+    assert declared == {"width": 2731, "height": 1537, "availWidth": 2731, "availHeight": 1537 - 0,
                         "pixelDepth": 30, "colorDepth": 30}, "the page reads %r under a declared 2731x1537 screen" % declared
 
     host = in_a_thread_of_its_own(lambda: _read_screen(firefox_binary, _OTHER_SCREEN))
-    assert host == {"width": 2623, "height": 1411, "availWidth": 2623, "availHeight": 1411 - 37,
+    assert host == {"width": 2623, "height": 1411, "availWidth": 2623, "availHeight": 1411 - 48,
                     "pixelDepth": 24, "colorDepth": 24}, "the page reads %r under another declared screen" % host
     for key in ("width", "height", "availWidth", "availHeight", "pixelDepth"):
         assert host[key] != declared[key], (

@@ -10,6 +10,7 @@ import copy
 import json
 import os
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -314,7 +315,7 @@ def _fake_run(tmp_path, monkeypatch, candidate, published=None, code=None):
     return rc
 
 
-def test_each_dump_runs_under_its_own_seal_and_without_the_engine_log(tmp_path, monkeypatch):
+def test_each_dump_runs_under_its_own_seal_and_logs_only_the_media_module_to_stderr(tmp_path, monkeypatch):
     calls = []
 
     class Done:
@@ -327,7 +328,7 @@ def test_each_dump_runs_under_its_own_seal_and_without_the_engine_log(tmp_path, 
     assert ab.run_dump("ff", tmp_path / "s.json", "linux-x86_64", tmp_path / "o") == 0
     cmd, env, _ = calls[0]
     assert cmd[1:] == [str(Path(gate.__file__)), "dump", "ff", "--leg", "linux-x86_64", "--out", str(tmp_path / "o")]
-    assert env["INVISIBLE_SEAL_FILE"] == str(tmp_path / "s.json") and "MOZ_LOG" not in env and "MOZ_LOG_FILE" not in env
+    assert env["INVISIBLE_SEAL_FILE"] == str(tmp_path / "s.json") and env["MOZ_LOG"] == "PlatformDecoderModule:4" and "MOZ_LOG_FILE" not in env
     assert env["INVISIBLE_CORE_AUTOFIX"] == "off" and env["INVISIBLE_CORE_PIN"] == "allow"
 
 
@@ -374,7 +375,8 @@ def test_the_default_visits_are_the_candidate_persona_seeds_each_at_its_own_dpr(
     asked = ab.select_visits()
     assert [seed for _, seed in asked] == stored["candidate"] and len(asked) == len(stored["candidate"])
     assert all(dpr == stored["dpr"][str(seed)] for dpr, seed in asked)
-    assert {dpr for dpr, _ in asked} == {1.0, 1.25, 1.5}, "the candidate must reach every DPR of the personas"
+    every_dpr = {stored["dpr"][str(seed)] for seed in stored["final"]}
+    assert {dpr for dpr, _ in asked} == every_dpr and len(every_dpr) > 3, "the candidate must reach every DPR of the personas, and the table of the core has more than 1.0, 1.25 and 1.5"
 
 
 def test_the_final_set_split_in_shards_is_the_final_set_once():
@@ -395,8 +397,11 @@ def test_a_bad_shard_is_refused(text):
 
 
 def test_a_shard_with_no_seed_and_an_unknown_set_are_refused():
+    import persona_cover as personas
+
+    n = len(personas.load()["candidate"]) + 1
     with pytest.raises(SystemExit):
-        ab.select_visits("candidate", "6/6")  # the candidate set has fewer than 6 seeds: the 6th of 6 shards has none
+        ab.select_visits("candidate", "%d/%d" % (n, n))  # the candidate set has fewer seeds than shards: the last shard has none
     with pytest.raises(SystemExit):
         ab.select_visits("everything")
 
@@ -659,13 +664,13 @@ def _linux_deps_e2e_packages(text):
 def test_the_e2e_workflow_runs_the_step_on_a_pull_request_in_the_jobs_that_run_the_oracles_and_the_e2e_tests_read_its_variables():
     root = Path(__file__).resolve().parents[1]
     text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
-    legs = {name: _job(text, name) for name in ("e2e-linux", "e2e-windows-control-a", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows")}
+    legs = {name: _job(text, name) for name in ("e2e-linux", "e2e-windows-control-a", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-network-cells", "e2e-network-cells-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows")}
     step = ('      - name: How many seeds the A/A of each oracle visits (all of them when the pull request touches the oracle)\n'
             "        if: github.event_name == 'pull_request'\n        shell: bash\n        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n"
             '        run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"\n')
-    assert [name for name, body in legs.items() if step in body] == ["e2e-linux", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows"], "the jobs that run the oracles' tests, and only those"
+    assert [name for name, body in legs.items() if step in body] == ["e2e-linux", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows"], "the jobs that run the oracles' tests, and only those (the network cells run no oracle)"
     for name in ("e2e-linux", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows"):
-        assert legs[name].index("actions/setup-python") < legs[name].index(step) < legs[name].index("Fetch the published firefox binary")
+        assert legs[name].index("actions/setup-python") < legs[name].index(step) < legs[name].index("The engine of the round")
     assert text.count("run: python scripts/ci_ab_pr_seeds.py") == 8 and "uses:" not in step
     for variable, source in (("AB_ORACLE_PR_SEEDS", "test_ab_oracle_e2e.py"), ("AB_NETWORK_PR_SEEDS", "test_ab_network_e2e.py"), ("AB_HOST_PR_SEEDS", "test_ab_host_e2e.py")):
         assert 'pr_seed_count("%s"' % variable in (root / "tests" / source).read_text(encoding="utf-8")
@@ -677,10 +682,14 @@ def test_the_network_oracle_has_a_job_of_its_own_on_each_system_and_the_shared_j
     text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
     network = "tests/test_ab_network_e2e.py"
     linux, windows = _job(text, "e2e-network"), _job(text, "e2e-network-windows")
-    assert "runs-on: ubuntu-24.04" in linux and "runs-on: windows-2022" in windows
+    assert "runs-on: ubuntu-24.04" in linux and "runs-on: windows-latest" in windows
     for body in (linux, windows):
         assert body.count(network) == 1 and "scripts/run_e2e.py" not in body and "timeout-minutes: 50" in body and _needs_core_on_index(body, body is linux)
         assert "      - name: Run the network oracle's A/A\n" in body and "skipped\": 0" in body, "the job refuses a skipped test: one test, passed"
+        assert NETWORK_CELL_FILES[1] not in body and NETWORK_CELL_FILES[2] not in body, "the two cells run in the jobs of the network cells, not in the oracle's"
+        assert NETWORK_CELL_FILES[3] not in body, "the cell of the slow DoH runs in the jobs of the network cells, not in the oracle's"
+        assert NETWORK_CELL_FILES[4] not in body, "the cell of speak() runs in the jobs of the network cells, not in the oracle's"
+        assert NETWORK_CELL_FILES[5] not in body, "the cell of an http page in a CONNECT runs in the jobs of the network cells, not in the oracle's"
     assert "xvfb-run -a" in linux
     shared_linux, shared_windows = _job(text, "e2e-linux"), _job(text, "e2e-windows")
     host_file = "tests/test_ab_host_e2e.py"
@@ -697,17 +706,65 @@ def test_the_network_oracle_has_a_job_of_its_own_on_each_system_and_the_shared_j
     assert not [t for t in suite_entries if t.split("::")[0] in (network, host_file, page_file, "tests/test_ab_host_crash_linux_e2e.py")]
     assert network not in _job(text, "e2e-windows-control-a")
     # the budget of the test itself fits the job with room for a slow runner: 5 seeds, two engine runs, the worker's 120 s after it and the job's own steps (48 s before the
-    # test and 6 s after it in run 45153612447, Windows), in the 50 minutes of the job
+    # test and 6 s after it in run 45153612447, Windows), in the minutes of the job (the job has 50, the bound below: the cells of the network are in jobs of their own, so the limits of the steps of this job add up to 35 and 2 for the steps that have none, 37: the 5 of the published set's step are inside the 10 minutes of the setup counted below, see tests/test_the_ab_jobs_build_the_published_set.py)
     import test_ab_network_e2e as network_e2e
 
     assert network_e2e.budget_s(5, 2) == 2197 and network_e2e.budget_s(5, 2) + 120 + 60 + 10 * 60 <= 50 * 60
+
+
+#: The cells of the network and the part of the jobs of the network cells that each one is, with the number of tests its step counts. Part 3 is the slow DoH against the user at home: one test of two cases (the address road and the name road), by node id.
+NETWORK_CELL_FILES = {1: "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py",
+                      2: "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py",
+                      3: "tests/test_a_slow_doh_ends_a_lookup_at_the_trr_only_timeout_as_retail_in_trr_mode_3_e2e.py::test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3",
+                      4: "tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py",
+                      5: "tests/test_an_http_page_in_a_connect_to_the_origin_reads_as_retail_in_the_absolute_form_when_the_origin_has_an_https_record_e2e.py"}
+NETWORK_CELL_TESTS = {1: 2, 2: 4, 3: 2, 4: 1, 5: 1}
+#: Part 2, run 50549935938: the DoH step took 51 s on Linux and 64 s on Windows; its limit is the double of the longest (128 s) rounded up to a whole minute. Part 1, runs 50554311024 (20 s on Linux, 25 s on Windows) and 50555952004 (18 s, 21 s): its limit is the double of the longest (50 s) rounded up to a whole minute. Part 3, run 50555919487 (26 s on Linux, 28 s on Windows): its limit was the double of the longest (56 s) rounded up to a whole minute; run 50596823482 took 61 s, so the limit is the double (122 s) rounded up to a whole minute, 3, the minutes of the step in e2e.yml (provisional: it is derived again from the next measured run).
+#: Part 4, speak() against retail: no run has measured it, so its 1 minute is the floor of the rule (about the double of its normal duration, about 20 s, rounded up to a whole minute), to be derived again from the first measured run.
+#: Part 5 (an http page in a CONNECT to its origin that has an HTTPS record) has not run yet in a job of its own: its limit, 3, is the most the job leaves it (10 + 3 + 2 = 15), and it is derived again from the first measured run.
+NETWORK_CELL_LIMITS = {1: 1, 2: 3, 3: 3, 4: 1, 5: 3}
+
+
+def _step_of(body, needle):
+    """The text of the step of a job that holds ``needle`` (from its ``- name:`` to the next step)."""
+    at = body.index(needle)
+    start = body.rindex("\n      - ", 0, at) + 1
+    end = body.find("\n      - ", at)
+    return body[start:end if end != -1 else len(body)]
+
+
+def test_the_cells_of_the_network_run_in_a_job_of_their_own_on_each_system_with_a_part_for_each_and_the_limits_of_the_run_that_measured_them():
+    root = Path(__file__).resolve().parents[1]
+    text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
+    import re
+
+    for system, name, runner, oracle in (("linux", "e2e-network-cells", "ubuntu-24.04", "e2e-network"), ("windows", "e2e-network-cells-windows", "windows-latest", "e2e-network-windows")):
+        body = _job(text, name)
+        label = "network-cells" if system == "linux" else "network-cells-windows"
+        assert "    name: e2e (network cells, %s, part ${{ matrix.part }})\n" % system in body and "runs-on: %s" % runner in body and _needs_core_on_index(body, system == "linux"), name
+        condition = lambda job: re.search(r"^    if: (.+)$", job, re.M).group(1)
+        assert condition(body) == condition(_job(text, oracle)), "the cells run when the jobs of the network oracle run"
+        assert "    strategy:\n      fail-fast: false\n      matrix:\n        part: [1, 2, 3, 4, 5]\n" in body, "a part for each cell, the others go on when one is red"
+        assert "    timeout-minutes: 15\n" in body, "the most a part needs: the retail fetch (10) + the longest step of the parts (3, part 2) + 2 minutes for the steps that have no limit"
+        assert "tests/test_ab_network_e2e.py" not in body and "scripts/run_e2e.py" not in body and "uses: ./.github/actions/retail-firefox" in body
+        for part, file in NETWORK_CELL_FILES.items():
+            assert body.count(file) == 1, (name, file)
+            step = _step_of(body, file)
+            assert "        if: matrix.part == %d\n" % part in step, "the step of the cell of part %d runs in that part only" % part
+            assert "        timeout-minutes: %d\n" % NETWORK_CELL_LIMITS[part] in step, "the limit is a number written in the step, as the guard of the sums reads it"
+            assert '{"tests": %d, "failures": 0, "errors": 0, "skipped": 0}' % NETWORK_CELL_TESTS[part] in step, "the step refuses a skipped test and counts the tests of the file"
+        assert "invpw-evidence-%s-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}" % label in body, "one name of artifact for each part"
+        assert "${{ runner.temp }}/proxy-credentials-e2e.xml" in body and "${{ runner.temp }}/doh-questions-e2e.xml" in body and "${{ runner.temp }}/speak-e2e.xml" in body and "${{ runner.temp }}/connect-https-rr-e2e.xml" in body
+        assert body.index("ci_lab_geoip.py build") < body.index(NETWORK_CELL_FILES[1]) < body.index("ci_lab_geoip.py verify"), "the GeoIP database is made before and verified after"
+    for name in ("e2e-network", "e2e-network-windows"):
+        assert "proxy-credentials-e2e.xml" not in _job(text, name) and "doh-questions-e2e.xml" not in _job(text, name) and "connect-https-rr-e2e.xml" not in _job(text, name), "the junit of the cells are uploaded by the jobs that run them"
 
 
 def test_the_host_oracle_has_a_job_of_its_own_on_each_system_with_the_tools_it_traces_with():
     root = Path(__file__).resolve().parents[1]
     text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
     linux, windows = _job(text, "e2e-host"), _job(text, "e2e-host-windows")
-    assert "runs-on: ubuntu-24.04" in linux and "runs-on: windows-2022" in windows
+    assert "runs-on: ubuntu-24.04" in linux and "runs-on: windows-latest" in windows
     for body, minutes in ((linux, 65), (windows, 45)):
         assert body.count("tests/test_ab_host_e2e.py") == 1 and "scripts/run_e2e.py" not in body and "timeout-minutes: %d" % minutes in body and _needs_core_on_index(body, body is linux)
         assert "      - name: Run the host oracle's A/A\n" in body and "skipped\": 0" in body
@@ -759,15 +816,15 @@ def test_the_windows_host_job_turns_on_the_location_service_of_the_runner_before
 def test_the_linux_jobs_of_the_three_oracles_install_gdb_and_elfutils_and_point_the_kernel_s_core_pattern_at_a_folder_of_the_job():
     root = Path(__file__).resolve().parents[1]
     text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
-    for name in ("e2e-network", "e2e-host", "e2e-page", "e2e-page-final"):
+    for name in ("e2e-network", "e2e-network-cells", "e2e-host", "e2e-page", "e2e-page-final"):
         body = _job(text, name)
         step = body[body.index("      - name: Cores of a browser that did not end with 0"):]
         step = step[:step.index("      - name: The security state")]
         assert "apt-get install" not in step and 'sysctl -w kernel.core_pattern="$RUNNER_TEMP/cores/core.%e.%p.%t"' in step, name
         assert 'INVPW_CORE_DIR=$RUNNER_TEMP/cores' in step, name
-        assert body.index("System deps (xvfb") < body.index("Cores of a browser") < body.index("Fetch the published firefox binary"), "after the apt update, before any launch"
+        assert body.index("System deps (xvfb") < body.index("Cores of a browser") < body.index("The engine of the round"), "after the apt update, before any launch"
         assert "MOZ_CRASHREPORTER" not in body and "extra_prefs" not in step, "no environment variable of the browser, no pref, no crash reporter option"
-    for name in ("e2e-network-windows", "e2e-host-windows", "e2e-page-windows", "e2e-page-final-windows"):
+    for name in ("e2e-network-windows", "e2e-network-cells-windows", "e2e-host-windows", "e2e-page-windows", "e2e-page-final-windows"):
         assert "Cores of a browser" not in _job(text, name), "Windows reads the `.extra` and the minidump names: no core, no gdb"
 
 
@@ -795,7 +852,7 @@ def test_the_page_oracle_has_a_job_of_its_own_on_each_system_and_the_shared_jobs
     code = lambda job: "\n".join(line for line in job.splitlines() if not line.lstrip().startswith("#"))  # the comment that follows the last job is the next one's
     linux, windows = code(_job(text, "e2e-page")), code(_job(text, "e2e-page-windows"))
     assert "name: e2e (page oracle, linux)" in linux and "name: e2e (page oracle, windows)" in windows
-    assert "runs-on: ubuntu-24.04" in linux and "runs-on: windows-2022" in windows
+    assert "runs-on: ubuntu-24.04" in linux and "runs-on: windows-latest" in windows
     for body in (linux, windows):
         assert body.count(page) == 1 and "scripts/run_e2e.py" not in body and "timeout-minutes: 45" in body and _needs_core_on_index(body, body is linux)
         assert "AB_ORACLE_SEED_SET" not in body, "the A/A of a pull request, not a shard of the final seeds (those have their own jobs)"
@@ -1071,14 +1128,14 @@ def test_the_plan_reads_the_shard_the_set_and_whether_there_is_a_candidate_from_
     assert e2e.plan({"AB_ORACLE_PR_SEEDS": str(every)}) == (every, 2, True) and e2e.plan({"AB_ORACLE_PR_SEEDS": "99"}) == (every, 2, True)
     seal = tmp_path / "seal.json"
     assert e2e.plan({"INVISIBLE_SEAL_FILE": str(seal), "AB_ORACLE_PR_SEEDS": "1"}) == (every, 3, True), "with a candidate every seed, whatever the limit"
-    sizes = [e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "%d/4" % i}) for i in (1, 2, 3, 4)]
-    assert sizes == [(5, 2, True), (5, 2, False), (5, 2, False), (5, 2, False)], "20 seeds in four shards of five; seed 0 is in the first"
-    assert e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "1/4", "AB_ORACLE_PR_SEEDS": "2"})[0] == 5, "the final set's A/A has no limit"
-    assert e2e.plan({"AB_ORACLE_SEED_SET": "final"})[0] == 20 and e2e.plan({"AB_ORACLE_SEED_SET": "final", "INVISIBLE_SEAL_FILE": "x"}) == (20, 3, True)
+    sizes = [e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "%d/5" % i}) for i in (1, 2, 3, 4, 5)]
+    assert sizes == [(5, 2, True), (5, 2, False), (5, 2, False), (5, 2, False), (5, 2, False)], "25 seeds in five shards of five; seed 0 is in the first"
+    assert e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "1/5", "AB_ORACLE_PR_SEEDS": "2"})[0] == 5, "the final set's A/A has no limit"
+    assert e2e.plan({"AB_ORACLE_SEED_SET": "final"})[0] == 25 and e2e.plan({"AB_ORACLE_SEED_SET": "final", "INVISIBLE_SEAL_FILE": "x"}) == (25, 3, True)
     with pytest.raises(SystemExit):
         e2e.plan({"AB_ORACLE_SEED_SET": "everything"})
     with pytest.raises(SystemExit):
-        e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "5/4"})
+        e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "6/5"})
 
 
 def test_the_hang_guard_of_the_test_is_the_budget_of_this_run_and_the_subprocess_ends_before_the_worker_is_killed():
@@ -1101,26 +1158,26 @@ def test_the_touched_step_prints_one_line_with_a_unix_end_for_the_output_file(mo
     assert ab.main(["touched", "base2"]) == 0 and capsys.readouterr().out == "touched=false\n"
 
 
-def test_the_final_set_has_jobs_of_its_own_in_four_shards_on_each_system_and_the_shared_jobs_do_not_grow():
+def test_the_final_set_has_jobs_of_its_own_in_five_shards_on_each_system_and_the_shared_jobs_do_not_grow():
     root = Path(__file__).resolve().parents[1]
     text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
     page = "tests/test_ab_oracle_e2e.py"
     linux, windows, touched = _job(text, "e2e-page-final"), _job(text, "e2e-page-final-windows"), _job(text, "e2e-page-final-touched")
-    assert "runs-on: ubuntu-24.04" in linux and "runs-on: windows-2022" in windows and "xvfb-run -a" in linux
+    assert "runs-on: ubuntu-24.04" in linux and "runs-on: windows-latest" in windows and "xvfb-run -a" in linux
     for body in (linux, windows):
-        assert "shard: [1, 2, 3, 4]" in body and "AB_ORACLE_SEED_SET: final" in body and "AB_ORACLE_SHARD: ${{ matrix.shard }}/4" in body
+        assert "shard: [1, 2, 3, 4, 5]" in body and "AB_ORACLE_SEED_SET: final" in body and "AB_ORACLE_SHARD: ${{ matrix.shard }}/5" in body
         assert body.count(page) == 1 and "scripts/run_e2e.py" not in body and "timeout-minutes: 40" in body and "fail-fast: false" in body
         assert ("needs: [core-on-index, e2e-page-final-touched, linux-deps-e2e]" if body is linux else "needs: [core-on-index, e2e-page-final-touched]") in body and "needs.e2e-page-final-touched.outputs.touched == 'true'" in body
         assert "skipped\": 0" in body and '{"tests": 1, "failures": 0, "errors": 0, "skipped": 0}' in body, "one test, passed: a skipped one is red"
-        assert "matrix.shard" in body.split("name: invpw-evidence-page-final", 1)[1].split("path:", 1)[0], "four shards, four artifact names"
+        assert "matrix.shard" in body.split("name: invpw-evidence-page-final", 1)[1].split("path:", 1)[0], "five shards, five artifact names"
     assert "scripts/ci_ab_oracle.py touched" in touched and "pull_request" in touched and "outputs:" in touched
     shared_linux, shared_windows = _job(text, "e2e-linux"), _job(text, "e2e-windows")
     assert "AB_ORACLE_SEED_SET" not in shared_linux + shared_windows + _job(text, "e2e-windows-control-a"), "the shared jobs run the candidate set and do not grow"
 
 
-def test_the_final_set_is_four_shards_of_five_that_reach_every_seed_once_and_seed_0_is_in_the_first():
-    parts = [ab.select_visits("final", "%d/4" % i) for i in (1, 2, 3, 4)]
-    assert [len(p) for p in parts] == [5, 5, 5, 5] and [seed for _, seed in parts[0]][0] == 0
+def test_the_final_set_is_five_shards_of_five_that_reach_every_seed_once_and_seed_0_is_in_the_first():
+    parts = [ab.select_visits("final", "%d/5" % i) for i in (1, 2, 3, 4, 5)]
+    assert [len(p) for p in parts] == [5, 5, 5, 5, 5] and [seed for _, seed in parts[0]][0] == 0
     assert [i + 1 for i, p in enumerate(parts) if ab.relaunch_visits(p)] == [1]
 
 
@@ -1632,3 +1689,375 @@ def test_every_page_oracle_job_uploads_the_folder_where_the_oracle_keeps_what_ea
         step = body[body.index("      - name: Upload what the test saved"):]
         assert "if: always()" in step and "${{ runner.temp }}/invpw-evidence\n" in step, "%s: the evidence folder (ab-oracle/crash/<run>/stderr, exits.json, gdb files) is uploaded green or red" % name
     assert "RUNNER_TEMP" in (root / "tests" / "test_ab_oracle_e2e.py").read_text(encoding="utf-8") and '"invpw-evidence" / "ab-oracle"' in (root / "tests" / "test_ab_oracle_e2e.py").read_text(encoding="utf-8")
+
+
+# --- the same machine: the published set is given the declared machine of the candidate (scripts/ci_ab_machine.py) -------------------------------------------------
+#
+# The same seed is not the same machine across two releases of the core, so "same seed, same bytes" compared two machines (28,755 differences in run 50614924327). The published
+# side is given the candidate's machine with `pin` and `extra_prefs`, and the candidate and the A/A of a pull request are left as they are.
+
+SET_PYTHON = "/set/python"
+
+
+def _machine():
+    """scripts/ci_ab_machine.py, imported where a test uses it: a test that does not need it is collected, and fails by its own assertion, on a tree that does not have it."""
+    import ci_ab_machine
+
+    return ci_ab_machine
+
+
+def _record_machine_commands(monkeypatch, commands, bridge_code=0, bridge_says="bridged 2 seeds\n"):
+    """ab.subprocess.run replaced: the commands of the machine are recorded, `bridge` writes its file where it was told and answers `bridge_code`."""
+    class Done:
+        def __init__(self, code, stdout):
+            self.returncode, self.stdout, self.stderr = code, stdout, ""
+
+    def run(cmd, **kwargs):
+        commands.append((list(cmd), kwargs.get("env")))
+        if "bridge" in cmd:
+            where = Path(cmd[cmd.index("--out") + 1])
+            if bridge_code == 0:
+                where.mkdir(parents=True, exist_ok=True)
+                (where / "machine.json").write_text("{}", encoding="utf-8")
+            return Done(bridge_code, bridge_says)
+        return Done(0, "exported 2 seeds\n")
+
+    monkeypatch.setattr(ab.subprocess, "run", run)
+
+
+def _recording_dump(dumps, visits_made=None):
+    def fake_dump(binary, seal, leg, out, visits_asked, python=None, machine=None):
+        dumps.append((binary, python, machine))
+        write_gate_dump(out, {key: items(key[1]) for key in visits_asked})
+        return 0
+    return fake_dump
+
+
+def test_the_published_set_is_dumped_with_the_machine_file_and_the_candidate_without_it(tmp_path, monkeypatch):
+    commands, dumps = [], []
+    _record_machine_commands(monkeypatch, commands)
+    monkeypatch.setattr(ab, "run_dump", _recording_dump(dumps))
+    monkeypatch.setattr(ab, "MIN_LEAVES", SMALL)
+    rc = ab.run_ab("linux-x86_64", tmp_path / "out", "firefox-68", ("pub", None, SET_PYTHON), "cand", tmp_path / "s.json", ab.select_visits(limit=2))
+    assert rc == 0
+    machine = tmp_path / "out" / "machine.json"
+    assert machine.is_file(), "the bridge wrote the machine file in the out folder"
+    assert dumps == [("pub", SET_PYTHON, machine), ("pub", SET_PYTHON, machine), ("cand", None, None)], "the published dump and its repeat have the machine, the candidate's has none"
+
+
+def test_the_old_run_and_the_clean_dump_give_the_published_set_the_machine_too(tmp_path, monkeypatch):
+    commands, dumps = [], []
+    _record_machine_commands(monkeypatch, commands)
+    monkeypatch.setattr(ab, "run_dump", _recording_dump(dumps))
+    monkeypatch.setattr(ab, "MIN_LEAVES", SMALL)
+    ab.run("cand", tmp_path / "cand.seal.json", "linux-x86_64", tmp_path / "out", "firefox-68", published=("pub", None, SET_PYTHON), visits=list(VISITS))
+    machine = tmp_path / "out" / "machine.json"
+    assert dumps == [("pub", SET_PYTHON, machine), ("cand", None, None)]
+    clean = []
+    monkeypatch.setattr(ab, "run_dump", _recording_dump(clean))
+    assert ab.run_clean("linux-x86_64", tmp_path / "clean", "firefox-68", list(VISITS), published=("pub", None, SET_PYTHON)) == 0
+    assert clean == [("pub", SET_PYTHON, tmp_path / "clean" / "machine.json")]
+
+
+def test_a_published_engine_that_is_no_set_has_no_machine_to_be_given(tmp_path, monkeypatch):
+    def nothing(*args, **kwargs):
+        raise AssertionError("no machine process is started for a published engine that is the engine under test")
+
+    monkeypatch.setattr(ab.subprocess, "run", nothing)
+    assert ab.make_machine([(1.0, 0)], tmp_path / "out", tmp_path / "work", None) is None
+    dumps = []
+    monkeypatch.setattr(ab, "run_dump", _recording_dump(dumps))
+    monkeypatch.setattr(ab, "MIN_LEAVES", SMALL)
+    assert ab.run_ab("linux-x86_64", tmp_path / "out", "firefox-68", ("pub", None), None, None, ab.select_visits(limit=1)) == 0
+    assert dumps == [("pub", None, None), ("pub", None, None)] and not (tmp_path / "out" / "machine.json").exists()
+
+
+def test_the_machine_is_exported_by_the_python_of_the_job_and_bridged_by_the_python_of_the_published_set(tmp_path, monkeypatch):
+    commands = []
+    _record_machine_commands(monkeypatch, commands)
+    got = ab.make_machine([(1.5, 12), (1.0, 6), (1.25, 6)], tmp_path / "out", tmp_path / "work", SET_PYTHON)
+    assert got == tmp_path / "out" / "machine.json"
+    (export, export_env), (bridge, bridge_env) = commands
+    assert export == [sys.executable, str(ab.MACHINE_SCRIPT), "export", "--out", str(tmp_path / "work" / "machine"), "--seed", "6", "--seed", "12"], "each seed once, whatever its DPRs"
+    assert bridge == [SET_PYTHON, str(ab.MACHINE_SCRIPT), "bridge", "--export", str(tmp_path / "work" / "machine" / "machine-export.json"), "--out", str(tmp_path / "out")]
+    assert bridge_env["INVISIBLE_CORE_AUTOFIX"] == "off" and export_env["INVISIBLE_CORE_AUTOFIX"] == "off"
+    assert "INVISIBLE_CORE_PIN" not in bridge_env, "the published set keeps the pin check of its own wrapper on: it is not the candidate"
+
+
+def test_a_published_set_that_is_not_given_the_same_machine_stops_the_run_before_any_browser_and_says_which_pref(tmp_path, monkeypatch, capsys):
+    commands, dumps = [], []
+    says = "MACHINE: non è la stessa macchina: 1 pref(s) of the machine differ after the pins\nseed 6: zoom.stealth.audio.sample_rate is 44100 here and 48000 in the candidate\n"
+    _record_machine_commands(monkeypatch, commands, bridge_code=2, bridge_says=says)
+    monkeypatch.setattr(ab, "run_dump", _recording_dump(dumps))
+    monkeypatch.setattr(ab, "MIN_LEAVES", SMALL)
+    rc = ab.run_ab("linux-x86_64", tmp_path / "out", "firefox-68", ("pub", None, SET_PYTHON), "cand", tmp_path / "s.json", ab.select_visits(limit=2))
+    out = capsys.readouterr().out
+    assert rc == 2 and dumps == [], "no browser is launched on a machine that is not the candidate's"
+    assert "non è la stessa macchina" in out and "zoom.stealth.audio.sample_rate" in out and "BROKEN CONTROL" in out
+
+
+def test_the_dump_of_the_published_set_is_asked_for_the_machine_and_a_dump_without_one_is_not(tmp_path, monkeypatch):
+    calls = []
+
+    class Done:
+        returncode = 0
+
+    monkeypatch.setattr(ab.subprocess, "run", lambda cmd, env, timeout: calls.append(cmd) or Done())
+    ab.run_dump("ff", None, "linux-x86_64", tmp_path / "o", [(1.0, 0)])
+    ab.run_dump("ff", None, "linux-x86_64", tmp_path / "o", [(1.0, 0)], python=SET_PYTHON, machine=tmp_path / "machine.json")
+    without, with_machine = calls
+    assert "--machine" not in without
+    assert with_machine[with_machine.index("--machine") + 1] == str(tmp_path / "machine.json") and with_machine[0] == SET_PYTHON
+    assert with_machine.index("--no-pin") < with_machine.index("--machine"), "the dump of a machine does not pin the scale: the machine has its own"
+
+
+def test_the_oracle_that_gives_the_machine_names_it_and_the_pull_request_seeds_know_the_script():
+    assert "SAME declared machine" in ab.__doc__ or "THE SAME MACHINE" in ab.__doc__
+    assert "scripts/ci_ab_machine.py" in pr.ORACLES["AB_ORACLE_PR_SEEDS"][2], "a pull request that changes the machine is a pull request that changes the oracle: every seed"
+    assert "scripts/ci_ab_machine.py" not in pr.ORACLES["AB_NETWORK_PR_SEEDS"][2] + pr.ORACLES["AB_HOST_PR_SEEDS"][2]
+
+
+# the machine itself, on the core of this job (no browser)
+
+def test_a_core_given_its_own_machine_moves_nothing_and_pins_only_what_its_seeds_decide():
+    machine = _machine()
+    exported = machine.export([0, 6, 63], varies_seeds=60)
+    doc = machine.bridge(exported, overlay={})
+    assert sorted(doc["seeds"]) == ["0", "6", "63"] and all(body["moved"] == [] for body in doc["seeds"].values()), "the identity: nothing is moved"
+    assert doc["pinned"] == sorted(exported["varies"]) and doc["pinned"], "what the seed decides is pinned, and a constant is not: a release that changes a constant stays visible"
+    assert doc["overlay"] == {} and all(body["extra_prefs"] == {} for body in doc["seeds"].values())
+    assert doc["format"] == gate.MACHINE_FORMAT == machine.FORMAT, "the file the bridge writes is the one the dump reads"
+
+
+def test_a_pref_of_the_machine_that_is_not_the_candidates_after_the_pins_is_exit_2_and_names_the_pref_and_the_values(tmp_path, monkeypatch, capsys):
+    machine = _machine()
+    monkeypatch.setattr(machine, "OVERLAY", {})  # this core can pin the two keys of the table: the table is not what this test is about
+    exported = machine.export([0, 6], varies_seeds=40)
+    pref = machine.personas.P + "audio.sample_rate"
+    assert pref in exported["seeds"]["6"]["prefs"] and pref not in {k for k in exported["varies"]}
+    exported["seeds"]["6"]["prefs"][pref] = exported["seeds"]["6"]["prefs"][pref] + 1  # a constant the release changed: not pinned, so it stays
+    (tmp_path / "e").mkdir()
+    (tmp_path / "e" / machine.EXPORT_FILE).write_text(json.dumps(exported), encoding="utf-8")
+    rc = machine.main(["bridge", "--export", str(tmp_path / "e" / machine.EXPORT_FILE), "--out", str(tmp_path / "o"), "--varies-seeds", "40"])
+    out = capsys.readouterr().out
+    assert rc == 2 and "non è la stessa macchina" in out and "seed 6: %s is %s here and %s in the candidate" % (pref, exported["seeds"]["6"]["prefs"][pref] - 1, exported["seeds"]["6"]["prefs"][pref]) in out
+    assert not (tmp_path / "o" / machine.MACHINE_FILE).exists(), "no machine file for a machine that is not the same"
+
+
+def test_the_machine_file_names_the_keys_moved_for_each_seed(tmp_path):
+    machine = _machine()
+    exported = machine.export([6, 63], varies_seeds=60)
+    exported["seeds"]["1000"] = exported["seeds"].pop("6")  # the machine of seed 6 asked for seed 1000, which this core draws otherwise
+    doc = machine.bridge(exported, overlay={})
+    assert doc["seeds"]["1000"]["moved"], "the keys that this core had drawn differently are named"
+    assert set(doc["seeds"]["1000"]["moved"]) <= set(doc["pinned"]) and doc["seeds"]["63"]["moved"] == []
+    assert doc["seeds"]["1000"]["pin"] == {k: exported["seeds"]["1000"]["pin"][k] for k in doc["pinned"]}
+
+
+def test_a_key_the_published_core_cannot_pin_goes_by_its_pref_and_only_the_two_of_the_table(monkeypatch):
+    machine = _machine()
+    assert machine.OVERLAY == {"gpu.device": "zoom.stealth.gfx.feature_status", "webgl.render_noise_seed": "zoom.stealth.fpp.hw_seed"}
+    exported = machine.export([0, 6, 63], varies_seeds=80)
+    real = machine._fpforge()
+    cannot = tuple(k for k in real.pin_keys() if k not in machine.OVERLAY)
+    older = types.SimpleNamespace(pin_keys=lambda: cannot, generate_profile=lambda seed, pin=None: real.generate_profile(seed, pin=pin))
+    monkeypatch.setattr(machine, "_fpforge", lambda: older)
+    doc = machine.bridge(exported)
+    assert doc["overlay"] == machine.OVERLAY and not set(machine.OVERLAY) & set(doc["pinned"])
+    for seed, body in doc["seeds"].items():
+        assert body["extra_prefs"] == {pref: exported["seeds"][seed]["prefs"][pref] for pref in machine.OVERLAY.values()} and body["moved"] == []
+
+
+def test_a_row_of_the_overlay_whose_key_the_published_core_can_pin_is_red_and_says_to_remove_it(tmp_path, monkeypatch, capsys):
+    machine = _machine()
+    exported = machine.export([0], varies_seeds=10)
+    with pytest.raises(machine.StaleOverlay, match="togli la voce di OVERLAY: screen.dpr"):
+        machine.bridge(exported, overlay={"screen.dpr": "zoom.stealth.screen.dpr"})
+    (tmp_path / machine.EXPORT_FILE).write_text(json.dumps(exported), encoding="utf-8")
+    monkeypatch.setattr(machine, "OVERLAY", {"screen.dpr": "zoom.stealth.screen.dpr"})
+    assert machine.main(["bridge", "--export", str(tmp_path / machine.EXPORT_FILE), "--out", str(tmp_path / "o")]) == 1
+    assert "STALE OVERLAY" in capsys.readouterr().out and not (tmp_path / "o").exists()
+
+
+def test_a_core_that_refuses_a_pin_says_the_seed_the_pin_and_its_own_words(monkeypatch):
+    machine = _machine()
+    exported = machine.export([6], varies_seeds=40)
+    real = machine._fpforge()
+
+    def draw(seed, pin=None):
+        if pin:
+            raise ValueError("screen.width 2560 has no option that agrees with screen.dpr 1.5")
+        return real.generate_profile(seed)
+
+    monkeypatch.setattr(machine, "_fpforge", lambda: types.SimpleNamespace(pin_keys=real.pin_keys, generate_profile=draw))
+    with pytest.raises(machine.NotTheSameMachine, match=r"seed 6: the core refuses the pin .*screen\.width 2560 has no option"):
+        machine.bridge(exported, overlay={})
+
+
+# the dump that is given it (scripts/ci_host_gate.py)
+
+MACHINE_OF_SEED = {"pin": {"screen.dpr": 1.5, "gpu.vendor": "Google Inc. (Intel)"}, "extra_prefs": {"zoom.stealth.fpp.hw_seed": 7}}
+
+
+def test_a_launch_with_a_machine_has_its_pin_and_its_extra_prefs_and_a_second_dpr_is_refused(capsys):
+    options = gate.visit_options("ff", 6, None, "UTC", machine=MACHINE_OF_SEED)
+    assert options["pin"] == MACHINE_OF_SEED["pin"] and options["extra_prefs"] == MACHINE_OF_SEED["extra_prefs"]
+    assert gate.ab_options("ff", 6, None, "UTC", MACHINE_OF_SEED)["pin"] == MACHINE_OF_SEED["pin"]
+    for call in (lambda: gate.visit_options("ff", 6, 1.25, "UTC", machine=MACHINE_OF_SEED), lambda: gate.ab_options("ff", 6, 1.25, "UTC", MACHINE_OF_SEED)):
+        with pytest.raises(SystemExit, match="refused together with a pinned DPR"):
+            call()
+
+
+def test_the_dump_launches_each_seed_with_its_machine_and_refuses_a_machine_with_a_pinned_dpr_or_a_seed_it_has_none_for(tmp_path, monkeypatch):
+    log = []
+    monkeypatch.setattr(gate, "read_page", _fake_read(log))
+    monkeypatch.setattr(gate, "reference_zone", lambda reference: "UTC")
+    machine = {0: MACHINE_OF_SEED, 2: {"pin": {"screen.dpr": 1.0}, "extra_prefs": {}}}
+    assert gate.dump("ff", "leg", tmp_path / "dump", tmp_path / "reference", visits=[(1.0, 0), (1.5, 2)], pin_dpr=False, machine=machine) == 0
+    assert [(o["seed"], o["pin"]) for o in log] == [(0, MACHINE_OF_SEED["pin"]), (2, {"screen.dpr": 1.0})] and "extra_prefs" not in log[1]
+    log.clear()
+    with pytest.raises(SystemExit, match="pinned DPR"):
+        gate.dump("ff", "leg", tmp_path / "dump", tmp_path / "reference", visits=[(1.0, 0)], pin_dpr=True, machine=machine)
+    with pytest.raises(SystemExit, match="no entry for seed 7"):
+        gate.dump("ff", "leg", tmp_path / "dump", tmp_path / "reference", visits=[(1.0, 7)], pin_dpr=False, machine=machine)
+    assert log == [], "nothing is launched for a machine that cannot be given"
+
+
+def test_the_ab_visit_is_launched_with_the_machine_of_its_seed(monkeypatch):
+    seen = []
+
+    class Stop(BaseException):
+        pass
+
+    def launch(**options):
+        seen.append(options)
+        raise Stop()
+
+    module = types.ModuleType("invisible_playwright")
+    module.InvisiblePlaywright = launch
+    monkeypatch.setitem(sys.modules, "invisible_playwright", module)
+    with pytest.raises(Stop):
+        gate.ab_visit("ff", 0, "UTC", None, timeout_ms=10, machine=MACHINE_OF_SEED)
+    assert seen[0]["pin"] == MACHINE_OF_SEED["pin"] and seen[0]["extra_prefs"] == MACHINE_OF_SEED["extra_prefs"] and seen[0]["locale"] == gate.AB_LAUNCH_LOCALE
+
+
+def test_the_dump_command_takes_a_machine_file_only_without_the_dpr_pinned_and_reads_its_seeds(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "machine.json"
+    path.write_text(json.dumps({"format": "ab-machine/1", "seeds": {"0": MACHINE_OF_SEED}}), encoding="utf-8")  # the format scripts/ci_ab_machine.py writes
+    got = {}
+    monkeypatch.setattr(gate, "dump", lambda *args, **kwargs: got.update(kwargs) or 0)
+    base = ["dump", "ff", "--leg", "linux-x86_64", "--out", str(tmp_path / "o"), "--machine", str(path)]
+    with pytest.raises(SystemExit) as refused:
+        gate.main(base)
+    assert refused.value.code == 2 and "--machine gives the machine, the scale of its screen included: it is refused without --no-pin" in capsys.readouterr().err and got == {}
+    assert gate.main(base + ["--no-pin"]) == 0 and got["machine"] == {0: MACHINE_OF_SEED} and got["pin_dpr"] is False
+    path.write_text(json.dumps({"format": "old", "seeds": {}}), encoding="utf-8")
+    with pytest.raises(SystemExit, match="is format 'old'"):
+        gate.main(base + ["--no-pin"])
+
+
+def test_the_gpu_of_the_candidate_is_compared_with_the_gpu_of_a_published_core_by_the_three_prefs_its_engine_reads(monkeypatch):
+    """The candidate says the GPU a page reads in ONE pref (`zoom.stealth.webgl.persona`: renderer, vendor and int_params as three lines); the published cores say it in the three prefs
+    (`webgl.renderer`, `webgl.vendor`, `webgl.int_params`) and their engine reads those, not the persona pref. The machine the bridge compares is the same GPU, so the candidate is
+    written as the published side says it: without it, the check of the A/A of the published set stopped every run with "non è la stessa macchina" (the final 13) for a GPU that is
+    the same on both sides, and no pin or pref of the published core could have made it equal."""
+    machine = _machine()
+    p = machine.personas.P
+    gpu = {"renderer": "ANGLE (Intel, Intel(R) HD Graphics 400 Direct3D11 vs_5_0 ps_5_0, D3D11)", "vendor": "Google Inc. (Intel)", "int_params": "3379|16384,3408|4"}
+    candidate = {p + "webgl.persona": "renderer=%(renderer)s\nvendor=%(vendor)s\nint_params=%(int_params)s" % gpu, p + "webgl.extensions": "ANGLE_instanced_arrays", p + "audio.sample_rate": 48000}
+    published = {p + "webgl.renderer": gpu["renderer"], p + "webgl.vendor": gpu["vendor"], p + "webgl.int_params": gpu["int_params"], p + "webgl.extensions": "ANGLE_instanced_arrays",
+                 p + "audio.sample_rate": 48000}
+    side = {}
+    monkeypatch.setattr(machine, "_prefs_module", lambda: types.SimpleNamespace(translate_profile_to_prefs=lambda profile, **kw: side["emits"]))
+    side["emits"] = candidate
+    from_candidate = machine.machine_prefs(None)
+    side["emits"] = published
+    assert from_candidate == machine.machine_prefs(None), "the same GPU is the same pref of the machine whichever way the core says it"
+    assert machine.personas.WEBGL_PERSONA not in from_candidate and from_candidate[p + "webgl.renderer"] == gpu["renderer"] and from_candidate[p + "webgl.int_params"] == gpu["int_params"]
+    side["emits"] = dict(candidate, **{p + "webgl.persona": "renderer=" + gpu["renderer"] + "\nvendor=" + gpu["vendor"]})
+    assert machine.personas.WEBGL_PERSONA in machine.machine_prefs(None), "a persona that is not the three lines is left as it is: it differs, and the check says so"
+
+
+def _published_that_reads(machine, add=None, refuse=None):
+    """A stand-in of the published core: the candidate's own emitter, with the CSS size of the screen as the published core divides it (the panel by the scale Windows names), then `add` on top."""
+    p = machine.personas.P
+    real = machine._prefs_module()
+    calls = []
+
+    def published(profile, extra_prefs=None, **kw):
+        calls.append(profile)
+        if refuse is not None and len(calls) % 2 == 0:  # per seed the bridge asks the seed's own machine first and then the machine of the pin: the second is the one the published core refuses
+            raise ValueError(refuse)
+        emitted = dict(real.translate_profile_to_prefs(profile, **dict(kw, extra_prefs=None)))
+        emitted[p + "screen.width"] = int(profile.screen.width / profile.screen.dpr + 0.5)  # the published core: the panel by the scale Windows names (_fpforge/profile.py `_css`)
+        emitted[p + "screen.height"] = int(profile.screen.height / profile.screen.dpr + 0.5)
+        emitted.update(add or {})
+        emitted.update(extra_prefs or {})  # extra_prefs is applied last
+        return emitted
+
+    return types.SimpleNamespace(translate_profile_to_prefs=published)
+
+
+def test_the_css_size_of_a_screen_at_a_scale_the_two_cores_divide_differently_is_declared_in_the_machine_file_and_not_given_to_the_published_core(monkeypatch):
+    """At 225% the candidate reads a 2880x1800 panel as 1296x810 (60 / 27 app units per device pixel, as retail Firefox does: invisible_core/_fpforge/profile.py:845) and the published core
+    as 1280x800 (the panel by the scale Windows names), from the same pins (screen.width, screen.height and screen.dpr in device pixels, which both cores agree on): final 15, seed 2494.
+    The published engine refuses to be given 1296 at 2.25 over a 2880 panel, and the published core refuses the scale 60 / 27 (run 50808685132, core 74.88.0 and engine firefox-74), so the
+    published side is NOT given the candidate's size by extra_prefs: the bridge writes the difference per seed under `derived`, with both values and the reason, and only for these two prefs
+    at a scale that is not a whole number of app units; any other pref that differs after the pins is still exit 2."""
+    machine = _machine()
+    p = machine.personas.P
+    exported = machine.export([2494], varies_seeds=40)
+    pin = exported["seeds"]["2494"]["pin"]
+    want = exported["seeds"]["2494"]["prefs"]
+    assert want[p + "screen.width"] != int(pin["screen.width"] / pin["screen.dpr"] + 0.5), "seed 2494 is a scale that is not a whole number of app units: the two cores differ"
+    fake = _published_that_reads(machine)
+    monkeypatch.setattr(machine, "_prefs_module", lambda: fake)
+    doc = machine.bridge(exported, overlay={})
+    body = doc["seeds"]["2494"]
+    assert p + "screen.width" not in body["extra_prefs"] and p + "screen.height" not in body["extra_prefs"], "the published side is not given the candidate's css size"
+    assert not set(body["extra_prefs"]) & set(body["moved"]) & {p + "screen.width", p + "screen.height"}
+    assert sorted(body["derived"]) == [p + "screen.height", p + "screen.width"]
+    width = body["derived"][p + "screen.width"]
+    assert (width["published"], width["candidate"], width["panel"], width["dpr"]) == (int(pin["screen.width"] / pin["screen.dpr"] + 0.5), want[p + "screen.width"], pin["screen.width"], pin["screen.dpr"])
+    assert width["why"]
+    exported["seeds"]["2494"]["prefs"][p + "audio.sample_rate"] += 1
+    with pytest.raises(machine.NotTheSameMachine, match=r"1 pref\(s\) of the machine differ after the pins\n.*audio\.sample_rate"):
+        machine.bridge(exported, overlay={})
+
+
+def test_a_css_size_that_differs_where_both_cores_read_the_same_scale_or_by_another_value_is_not_the_same_machine(monkeypatch):
+    """The only size the bridge accepts is the candidate's formula at a scale that is not a whole number of app units. At a whole scale (both cores divide by the same number) a different size is a finding,
+    and so is a size that is neither the published formula nor the candidate's at 2.25."""
+    machine = _machine()
+    p = machine.personas.P
+    def is_whole(dpr):  # 60 / round(60 / dpr) is the scale itself
+        return abs(60 / int(60 / dpr + 0.5) - dpr) < 1e-9
+
+    whole = next(seed for seed in range(200) if is_whole(machine.export([seed], varies_seeds=1)["seeds"][str(seed)]["pin"].get("screen.dpr", 1.0)))
+    exported = machine.export([whole], varies_seeds=40)
+    want = exported["seeds"][str(whole)]["prefs"][p + "screen.width"]
+    fake = _published_that_reads(machine, add={p + "screen.width": want + 1})
+    monkeypatch.setattr(machine, "_prefs_module", lambda: fake)
+    with pytest.raises(machine.NotTheSameMachine, match=rf"screen\.width is {want + 1} here and {want} in the candidate"):
+        machine.bridge(exported, overlay={})
+    exported = machine.export([2494], varies_seeds=40)
+    fake = _published_that_reads(machine, add={p + "screen.width": 1})
+    monkeypatch.setattr(machine, "_prefs_module", lambda: fake)
+    with pytest.raises(machine.NotTheSameMachine, match=r"screen\.width is 1 here"):
+        machine.bridge(exported, overlay={})
+
+
+def test_a_published_core_that_refuses_the_machine_of_a_seed_is_a_problem_with_the_seed_and_not_a_crash(monkeypatch):
+    """core 74.88.0 refuses the scale 60 / 27 with a ValueError ('Windows does not offer the display scale ...'); the bridge says it with the seed, as exit 2, and does not end in a traceback."""
+    machine = _machine()
+    exported = machine.export([2494], varies_seeds=40)
+    fake = _published_that_reads(machine, refuse="Windows does not offer the display scale 2.2222222222222223")
+    monkeypatch.setattr(machine, "_prefs_module", lambda: fake)
+    try:
+        machine.bridge(exported, overlay={})
+    except machine.NotTheSameMachine as e:
+        assert "seed 2494: the core refuses" in str(e) and "Windows does not offer the display scale" in str(e)
+    except Exception as e:  # noqa: BLE001 - the old bridge ended here, in the traceback of the core
+        pytest.fail(f"the bridge crashed with the core's own error instead of naming the seed: {type(e).__name__}: {e}")
+    else:
+        pytest.fail("the bridge did not say that the core refuses the machine")

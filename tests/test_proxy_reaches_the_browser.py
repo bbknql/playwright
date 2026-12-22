@@ -24,18 +24,29 @@ out on the host address.
 **These tests are in the POSITIVE form on purpose.** "The home address does not
 appear" would have passed throughout the whole regression, because the page
 never printed an address at all. What is asserted is that the bytes the page
-displays CAME FROM the proxy: the navigation targets a host that exists in no
-DNS, so only a request that went through the proxy can answer it.
+displays CAME FROM the proxy: the navigation targets a name that exists only in
+the lab's DoH, which the browser reaches only through the proxy (its bootstrap
+address 192.0.2.53 is TEST-NET and unreachable directly), so only a request that
+went through the proxy can load the page. Behind an http or https proxy the
+road of a plain `http://` page is the one the engine chooses from what the core put on
+the wire for that proxy (`forms.port_80`, `_doh_servers.plain_http_road`): a tunnel where
+the proxy accepts the CONNECT to port 80 (a proxy that declared its exit: the core measured it
+through the proxy, the question crossing it to the echo of the lab, and the lab carries the twin
+of the core's probes to port 80, so it is measured accepted), and then it asks the DoH for the
+name THROUGH the proxy and shows the proxy a CONNECT in the form of its road (the ADDRESS the
+DoH answered where the lab answered the exit echoes of the proxy, the NAME, after the DoH
+answered it, where it did not); the absolute form of Mozilla anywhere else (a proxy that
+declared no exit, whose road is not measured), a GET that names `host:port`, as a retail
+Firefox sends it. `page_road_problems` judges the page by the road, and each test says the
+road it has.
 """
 from __future__ import annotations
-
-import socket
-import threading
 
 import pytest
 
 from invisible_core import parse_proxy
 
+from _http_proxy import HttpProxy, page_road_problems, road_evidence
 from _socks_servers import EXIT, declare_exit, forget_exit
 
 
@@ -47,78 +58,11 @@ def _endpoint(proxy):
     """
     return parse_proxy(proxy).as_engine_command()
 
-#: A name that resolves nowhere. `.invalid` is reserved for exactly this by
-#: RFC 2606, so no future DNS change can make this test pass by accident.
-_ONLY_VIA_PROXY = "solo-dal-proxy.invalid"
-_MARKER = "RISPOSTA-DAL-PROXY-LOCALE"
-
-
-class _CountingProxy:
-    """An HTTP proxy that answers everything and remembers what it was asked.
-
-    It does not need to forward anything: the question is whether the browser
-    talks to it at all, and for a host that does not exist the only possible
-    source of a 200 is this object.
-    """
-
-    def __init__(self) -> None:
-        self.requests: list = []
-        self._sock = socket.socket()
-        self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        # Port 0, read back off the listening socket: run_e2e.py runs four
-        # workers at once and a port picked in advance is one two workers can
-        # be handed at the same time.
-        self._sock.bind(("127.0.0.1", 0))
-        self.port = self._sock.getsockname()[1]
-        self._sock.listen(32)
-        threading.Thread(target=self._serve, daemon=True).start()
-
-    @property
-    def url(self) -> str:
-        return "http://127.0.0.1:%d" % self.port
-
-    def _serve(self) -> None:
-        while True:
-            try:
-                conn, _ = self._sock.accept()
-            except OSError:
-                return
-            threading.Thread(target=self._answer, args=(conn,),
-                             daemon=True).start()
-
-    def _answer(self, conn: socket.socket) -> None:
-        try:
-            conn.settimeout(10)
-            data = b""
-            while b"\r\n\r\n" not in data:
-                chunk = conn.recv(65536)
-                if not chunk:
-                    return
-                data += chunk
-            self.requests.append(data.split(b"\r\n")[0].decode("latin-1"))
-            body = _MARKER.encode()
-            conn.sendall(b"HTTP/1.1 200 OK\r\n"
-                         b"Content-Type: text/plain\r\n"
-                         b"Content-Length: " + str(len(body)).encode() +
-                         b"\r\nConnection: close\r\n\r\n" + body)
-        except Exception:
-            pass
-        finally:
-            try:
-                conn.close()
-            except Exception:
-                pass
-
-    def close(self) -> None:
-        try:
-            self._sock.close()
-        except Exception:
-            pass
-
 
 @pytest.fixture
-def counting_proxy():
-    proxy = _CountingProxy()
+def http_proxy(doh):
+    """The lab's HTTP proxy: it carries the DoH to the FakeDoh and relays a CONNECT to the loopback, and resolves a name with the zone of the FakeDoh and nothing else."""
+    proxy = HttpProxy("http1", doh)
     try:
         yield proxy
     finally:
@@ -126,14 +70,14 @@ def counting_proxy():
 
 
 @pytest.fixture
-def the_exit_of_the_counting_proxy_is_declared(counting_proxy):
+def the_exit_of_the_http_proxy_is_declared(http_proxy):
     """The exit the proxy leaves from, declared for the length of the test: a context proxy is measured by the wrapper (its exit is asked
     through it), and the lab answers that question for a proxy that declared its exit, with no request to the internet."""
-    declare_exit(counting_proxy.url, EXIT)
+    declare_exit(http_proxy.server, EXIT)
     try:
         yield
     finally:
-        forget_exit(counting_proxy.url)
+        forget_exit(http_proxy.server)
 
 
 # ── what the caller wrote, in the shape the engine declares ──────────────────
@@ -205,43 +149,55 @@ def test_a_proxy_that_cannot_be_expressed_raises_rather_than_returning_nothing(s
 # ── and the road the page actually goes out on ───────────────────────────────
 
 @pytest.mark.e2e
-def test_what_the_page_receives_came_through_the_proxy(firefox_binary, counting_proxy):
-    """The positive form: the body IS the proxy's, for a host DNS cannot find.
+@pytest.mark.usefixtures("the_udp_line", "the_exit_of_the_http_proxy_is_declared")
+def test_what_the_page_receives_came_through_the_proxy(firefox_binary, doh, pages, http_proxy):
+    """The positive form: the page loaded, and the proxy carried the DoH and was shown the page in the form of its road (the ADDRESS the DoH answered: the proxy declared its exit, so the core measured that it accepts addresses).
 
-    Before the fix this failed with NS_ERROR_UNKNOWN_HOST - the browser
-    resolved the name itself, which is the proof that the proxy never reached
-    it.
+    The name exists only in the lab's DoH, which the browser reaches only through the proxy of the launch. Before the fix this
+    failed with NS_ERROR_UNKNOWN_HOST: the browser resolved the name itself, which is the proof that the proxy never reached it.
+    The exit of the launch is measured through the proxy, which carries the question to the echo of the lab (`the_exit_of_the_http_proxy_is_declared`).
     """
     from invisible_playwright import InvisiblePlaywright
 
-    with InvisiblePlaywright(seed=42, binary_path=firefox_binary,
-                             humanize=False, timezone="UTC",
-                             proxy={"server": counting_proxy.url}) as browser:
-        page = browser.new_page()
-        page.goto("http://%s/" % _ONLY_VIA_PROXY,
-                  wait_until="domcontentloaded", timeout=30_000)
-        assert _MARKER in page.locator("body").inner_text()
+    from _doh_servers import DOH_PROVIDER_PREFS
 
-    assert any(_ONLY_VIA_PROXY in line for line in counting_proxy.requests), (
-        "the proxy never saw the navigation: %r" % (counting_proxy.requests[:5],))
+    prefs = {"network.proxy.allow_hijacking_localhost": True, "network.proxy.no_proxies_on": "", **DOH_PROVIDER_PREFS}
+    with InvisiblePlaywright(seed=42, binary_path=firefox_binary, humanize=False, timezone="UTC",
+                             proxy=http_proxy.proxy, extra_prefs=prefs) as browser:
+        context = browser.new_context(ignore_https_errors=True)
+        page = context.new_page()
+        page.goto(pages.url("page-a.test"), wait_until="domcontentloaded", timeout=30_000)
+        text = page.evaluate("() => document.body.innerText")
+        context.close()
+
+    problems = page_road_problems(http_proxy, doh, "page-a.test", pages.port, text, road="tunnel")
+    assert problems == [], "the page did not go out through the proxy: %s. %s" % (problems, road_evidence(http_proxy, doh))
 
 
 @pytest.mark.e2e
-def test_a_context_proxy_is_the_road_that_context_goes_out_on(firefox_binary,
-                                                              counting_proxy,
-                                                              the_exit_of_the_counting_proxy_is_declared):
-    """A per-context proxy has its own command and its own place to be lost."""
+@pytest.mark.usefixtures("the_udp_line")
+def test_a_context_proxy_is_the_road_that_context_goes_out_on(firefox_binary, doh, pages, http_proxy,
+                                                              the_exit_of_the_http_proxy_is_declared):
+    """A per-context proxy has its own command and its own place to be lost.
+
+    The browser is launched with no proxy and only the context has one, so the DoH of the name and the page both have to leave
+    by that context's road: the context accepts the FakeDoh certificate (`ignore_https_errors`), and nothing else could answer.
+    """
     from invisible_playwright import InvisiblePlaywright
 
-    with InvisiblePlaywright(seed=42, binary_path=firefox_binary,
-                             humanize=False, timezone="UTC") as browser:
-        context = browser.new_context(proxy={"server": counting_proxy.url})
-        page = context.new_page()
-        page.goto("http://%s/" % _ONLY_VIA_PROXY,
-                  wait_until="domcontentloaded", timeout=30_000)
-        assert _MARKER in page.locator("body").inner_text()
+    from _doh_servers import DOH_PROVIDER_PREFS
 
-    assert any(_ONLY_VIA_PROXY in line for line in counting_proxy.requests)
+    prefs = {"network.proxy.allow_hijacking_localhost": True, "network.proxy.no_proxies_on": "", **DOH_PROVIDER_PREFS}
+    with InvisiblePlaywright(seed=42, binary_path=firefox_binary, humanize=False, timezone="UTC",
+                             extra_prefs=prefs) as browser:
+        context = browser.new_context(proxy=http_proxy.proxy, ignore_https_errors=True)
+        page = context.new_page()
+        page.goto(pages.url("page-a.test"), wait_until="domcontentloaded", timeout=30_000)
+        text = page.evaluate("() => document.body.innerText")
+        context.close()
+
+    problems = page_road_problems(http_proxy, doh, "page-a.test", pages.port, text, road="tunnel")
+    assert problems == [], "the context did not go out through its proxy: %s. %s" % (problems, road_evidence(http_proxy, doh))
 
 
 @pytest.mark.e2e
@@ -262,40 +218,24 @@ def test_a_proxy_that_cannot_be_applied_refuses_the_launch(firefox_binary):
     assert "proxy" in str(caught.value).lower()
 
 
-@pytest.fixture
-def _geo_declared(monkeypatch):
-    """The session facts a launch would ask the exit for, declared (the same as test_doh_through_the_proxy_e2e.py): the
-    test process would otherwise ask `api.ipify.org` and its siblings BY NAME, at :443, of a gateway that serves only the DoH
-    and the pages."""
-    from invisible_core import SessionGeo, decide_session_locale
-    from invisible_playwright import InvisiblePlaywright
-    from _socks_servers import EXIT
-
-    import _lab_egress
-
-    geo = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060,
-                     locale=decide_session_locale("en-US"))
-    monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: geo)
-    monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
-    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(geo.exit.v4))
-
-
 @pytest.mark.e2e
-@pytest.mark.usefixtures("the_udp_line", "_geo_declared")
+@pytest.mark.usefixtures("the_udp_line")
 def test_socks_still_goes_out_through_the_proxy_after_the_roads_were_merged(firefox_binary, doh, pages, gateway):
     """The branch that already worked, on the road that replaced its own: a page behind a SOCKS5 proxy is loaded THROUGH it.
 
-    Since the DoH road (docs decision core-19) the browser behind a proxy no longer hands the proxy the NAME (`socks_remote_dns`):
-    it asks the name to a DNS-over-HTTPS server THROUGH the proxy and connects to the ADDRESS it gets. So this asserts the new
-    form of "the name is the proxy's business": the DoH request and the page both travelled the gateway, the page by address,
-    and the name itself never reached it. The gateway is the suite's one SOCKS5 gateway that carries the DoH (the old fake of
-    this file accepted every CONNECT and answered nothing to the DoH, so the name never resolved).
+    Since the DoH road (docs decision core-19) the browser behind a proxy asks the name to a DNS-over-HTTPS server THROUGH the
+    proxy first. So this asserts that the DoH request and the page both travelled the gateway, the page in the form of the road
+    of this launch proxy (the gateway declared its exit, so the core measured that it accepts addresses: the ADDRESS the DoH answered).
+    The DoH server is reached in the form of that road too (`doh_server_problems`).
+    The gateway is the suite's one SOCKS5 gateway that carries the DoH (the old fake of this file accepted every CONNECT and
+    answered nothing to the DoH, so the name never resolved).
     """
     from invisible_playwright import InvisiblePlaywright
 
-    from _doh_servers import DOH_BOOTSTRAP, DOH_PORT, DOH_PROVIDER_PREFS, QTYPE_A
+    from _doh_servers import DOH_PROVIDER_PREFS, QTYPE_A, doh_server_problems, page_target, road_form_problems
 
     gw = gateway("gw1")
+    declare_exit(gw.server, EXIT)        # the question of the exit crosses the gateway to the echo of the lab, which answers this exit
     prefs = {"network.proxy.allow_hijacking_localhost": True, "network.proxy.no_proxies_on": "", **DOH_PROVIDER_PREFS}
     with InvisiblePlaywright(seed=42, binary_path=firefox_binary, humanize=False, timezone="UTC", headless=True,
                              proxy=gw.proxy, extra_prefs=prefs) as browser:
@@ -308,6 +248,6 @@ def test_socks_still_goes_out_through_the_proxy_after_the_roads_were_merged(fire
     seen = "gateway CONNECTs: %s; DoH queries: %s" % (gw.connects, [tuple(q) for q in doh.queries])
     assert "HOST=page-a.test:%d" % pages.port in text, "the page did not load through the proxy: %r" % text + " " + seen
     assert doh.vias_of("page-a.test", QTYPE_A) == {"gw1"}, "the name was not asked to the DoH through the proxy: " + seen
-    assert (DOH_BOOTSTRAP, DOH_PORT) in gw.connects, "no DoH CONNECT reached the proxy: " + seen
-    assert ("127.0.0.1", pages.port) in gw.connects, "the page was not reached by address through the proxy: " + seen
-    assert ("page-a.test", pages.port) not in gw.connects, "the NAME reached the proxy instead of the DoH answer: " + seen
+    assert doh_server_problems(gw) == [], "the DoH did not reach the proxy in the form of its road: %s: %s" % (doh_server_problems(gw), seen)
+    assert page_target(gw, doh, "page-a.test", pages.port) in gw.connects, "the page was not reached, in the form of the road, through the proxy: " + seen
+    assert road_form_problems(gw, doh) == [], "the form in which the proxy was shown the page is not the one of its road: %s: %s" % (road_form_problems(gw, doh), seen)

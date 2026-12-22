@@ -90,8 +90,14 @@ def _checker():
     return Path(path)
 
 
+def _head():
+    """The commit under test: a fix the checker can find in the history it judges (rule ci-14: a row's fix is an ancestor of HEAD)."""
+    run = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True, timeout=60)
+    return run.stdout.strip()
+
+
 def _row(test):
-    return {"test": test, "defect": "a defect seen once", "fix": "oss-invisible/playwright@" + "a" * 40,
+    return {"test": test, "defect": "a defect seen once", "fix": "oss-invisible/playwright@" + _head(),
             "red_on_old": "oss-invisible/playwright/actions/runs/1", "red_kind": "test-on-base",
             "pr": "oss-invisible/playwright#1", "added": "2026-11-27"}
 

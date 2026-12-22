@@ -23,11 +23,6 @@ requires-python = ">=3.11"
 # have been the wrong deduction, and `tests/test_fork.py` asserts the surviving
 # obligation by name so that nobody makes it later.
 #
-# This is not a theoretical precaution: this same file, a few lines below,
-# already excludes tests/playwright-upstream from the sdist for the identical
-# reason. That time the choice was not to ship; here the choice is to ship, so
-# it must be declared.
-#
 # The file that makes the redistribution lawful is `_pw/LICENSE`, untouched.
 license = "LicenseRef-PolyForm-Noncommercial-1.0.0 AND Apache-2.0"
 authors = [{ name = "feder-cr", email = "85809106+feder-cr@users.noreply.github.com" }]
@@ -71,7 +66,7 @@ dependencies = [
     # metadata; nothing in src/ hardcodes a second copy (tests/test_core_pin.py
     # fails if one appears). What stays invisible to install-time machinery is the
     # --no-deps / lockfile residue, and _pin.py is the only layer that sees it.
-    "invisible_core==74.88.0",
+    "invisible_core==77.91.0",
     # ⛔ playwright is NO LONGER a dependency: since the full fork, the Python
     # client lives in src/invisible_playwright/_pw/ and its server in
     # src/invisible_playwright/_juggler/ (no Node driver). Reintroducing it would not visibly
@@ -178,14 +173,6 @@ addopts = "-m 'not slow and not e2e' --strict-markers"
 # working copies of this repo stop fighting over one interpreter.
 pythonpath = ["src"]
 
-# tests/playwright-upstream/ is a vendored Microsoft Playwright test suite
-# used for compatibility verification on demand. It has its own deps
-# (pixelmatch with API not matching our version) and a conftest that fails
-# collection in our env. Run it explicitly with --override-ini for compat
-# audits, not on every push. Also why --strict-markers above is safe: its
-# only_browser / skip_browser / only_platform markers are never collected.
-norecursedirs = ["playwright-upstream"]
-
 [project.scripts]
 invisible-playwright = "invisible_playwright.cli:main"
 
@@ -207,29 +194,31 @@ exclude = ["*.bak", "*-bak"]
 
 [tool.hatch.build.targets.sdist]
 include = ["src/invisible_playwright", "tests", "README.md", "LICENSE", "pyproject.toml"]
-# tests/playwright-upstream/ is a vendored copy of microsoft/playwright-python,
-# Apache-2.0, ~322 files. Redistributing it inside an sdist that does not declare
-# Apache-2.0 for it misstates the licence of what is being distributed, and a PyPI
-# filename can never be re-uploaded once published.
-#
-# The forbidden-name guard used to be excluded here too. It is no longer in this
-# repository at all: it needs a word list that deliberately lives outside every
-# public repo, so as a shipped test it handed every user three red tests they
-# could not make green. It is a workbench gate now, run by the pre-push hook.
-exclude = ["tests/playwright-upstream"]
 
 # Which pre-push gates this repository wants. `.githooks/pre-push` is a stub;
 # the policy is invisible_core.hooks, and this block is the only per-repo part
 # of it. Declared rather than defaulted on purpose: the wrong default silently
 # skips a gate, and a skipped gate reads exactly like a passed one.
 #
-# `pin = true`: the invisible-core== specifier below must name the version the
-# core checkout actually builds. No test here can see a stale pin - it only
-# shows up at install time, on someone else's machine.
+# The pre-push hook keeps the name scan, the disclosure scan and the identity
+# check, and nothing that GitHub runs. Each retired key is declared off here, so
+# that the invisible-core pinned above (which defaults them on) and a newer one
+# (which accepts them only when they are off) read the same block, and each
+# check runs on GitHub instead:
+#   pytest        the suite: the `unit` job of tests.yml;
+#   pin           the invisible-core== specifier: the `core-on-index` job of
+#                 tests.yml, and the core's `check-wrapper-proof`;
+#   english       the language gate: the `english` job of tests.yml;
+#   release_tags  the version gate: the "version gate" step of publish.yml
+#                 (`python -m invisible_core.release check --verify-index`) on
+#                 a `v*` tag, before the upload.
+# tests/test_publish_gate_wiring.py reads this block and publish.yml, and
+# tests/test_core_pin.py reads the extras.
 [tool.invisible.hooks]
 pytest = false
-pin = true
-release_tags = ["v"]
+pin = false
+english = false
+release_tags = []
 
 # What this repository declares about ITSELF to the shared language gate
 # (`python -m invisible_core.english`, since invisible-core 30.23.0). The logic

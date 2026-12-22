@@ -3,8 +3,9 @@
 Characterises, on the published engine (firefox-68), the hooks of the series folder
 ``fingerprint/webgl/parameters`` in ``dom/canvas`` (``StealthWebGLParams.cpp`` and the hooks in
 ``ClientWebGLContext.cpp``, ``WebGLContextValidate.cpp``): the numeric ``getParameter`` answers
-(``zoom.stealth.webgl.int_params`` / ``int2_params`` / ``float_params``), the renderer and the
-vendor strings (``zoom.stealth.webgl.renderer`` / ``vendor``), ``getShaderPrecisionFormat``
+(the ``int_params=`` line of ``zoom.stealth.webgl.persona``, and ``zoom.stealth.webgl.int2_params`` /
+``float_params``), the renderer and the vendor strings (the ``renderer=`` and ``vendor=`` lines of the same
+pref: the GPU a page reads is ONE pref, never three), ``getShaderPrecisionFormat``
 (``zoom.stealth.webgl.shader_precisions``), the extension list the page reads
 (``zoom.stealth.webgl.extensions`` / ``zoom.stealth.webgl2.extensions``) and the stencil masks a
 fresh context starts with. A page reads every one of them with a handful of lines, and they are
@@ -21,7 +22,10 @@ asserts the two DIFFER, so it fails if the declaration is not what the page read
 The renderer and the vendor have no empty control: an engine that is on refuses to start
 without them (the declaration gate), and an engine that is off draws on the host's GL, which a
 runner without a GPU may not give at all. The control there is the session's own persona (the
-product default), which the page must NOT read once the declaration says otherwise.
+product default), which the page must NOT read once the declaration says otherwise. The same
+control serves the ``int_params`` line: the numbers it declares replace the session's own
+persona's, which the control reads. The page reads the renderer the way Firefox gives it for
+every renderer (``SanitizeRenderer``, which ends it with ``, or similar``).
 
 The stencil masks have no pref at all: the engine starts them at all ones, as ANGLE does, where
 the driver's own start is the stencil bits (Mesa: 255). The control is the same read after the
@@ -41,19 +45,39 @@ SEED = 4246
 #: gl.INVALID_ENUM
 INVALID_ENUM = 1280
 
+# -- the GPU the session declares ------------------------------------------------------------
+
+#: A device no runner has, in the form the retail gives ("ANGLE (<vendor>, <device> Direct3D11 vs_5_0 ps_5_0,
+#: D3D11-<driver>)"). ``SanitizeRenderer`` (dom/canvas/SanitizeRenderer.cpp, ``kReAngleDirect3D`` and the AMD
+#: branch of ``ChooseDeviceReplacement``: a "Radeon HD" of 5000 or more is the bucket "Radeon HD 5850") keeps the
+#: vendor, the device and the " Direct3D11 vs_5_0 ps_5_0" part, drops the driver, closes with ")" and adds
+#: ", or similar" to every answer (``return *replacementDevice + ", or similar"``). The page reads that, for the masked
+#: and the unmasked renderer alike (webgl.sanitize-unmasked-renderer is true).
+RENDERER = "ANGLE (AMD, Radeon HD 5850 Direct3D11 vs_5_0 ps_5_0, D3D11-27.20.1020.2002)"
+RENDERER_READ = "ANGLE (AMD, Radeon HD 5850 Direct3D11 vs_5_0 ps_5_0), or similar"
+VENDOR = "Google Inc. (AMD)"
+
+
+def _persona(int_params):
+    """The value of ``zoom.stealth.webgl.persona``: the three lines, each once, in this order (the engine reads
+    the renderer, the vendor and the integer limits of a GPU in one read, as the core writes them)."""
+    return "renderer=%s\nvendor=%s\nint_params=%s" % (RENDERER, VENDOR, int_params)
+
+
 # -- numeric parameters ----------------------------------------------------------------------
 
 #: A value no runner has for each (the host's are 16384 / 2048 / 32767 on a GL or ANGLE).
 DECLARED_INT = "3379|12345,34024|23456,34076|9001,32883|4321,35071|777"
 DECLARED_INT2 = "3386|12345:23456"
 DECLARED_FLOAT = "33901|1:7777,33902|3:5"
+#: The control declares no numbers of its own: the two pairs are empty and the ``int_params`` line is the one of the
+#: session's own persona (the product default), so a page reads the host's answer for the two and the persona's for the rest.
 EMPTY_NUMERIC = {
-    "zoom.stealth.webgl.int_params": "",
     "zoom.stealth.webgl.int2_params": "",
     "zoom.stealth.webgl.float_params": "",
 }
 DECLARED_NUMERIC = {
-    "zoom.stealth.webgl.int_params": DECLARED_INT,
+    "zoom.stealth.webgl.persona": _persona(DECLARED_INT),
     "zoom.stealth.webgl.int2_params": DECLARED_INT2,
     "zoom.stealth.webgl.float_params": DECLARED_FLOAT,
 }
@@ -91,13 +115,6 @@ NUMERIC_JS = """() => {
 }"""
 
 # -- renderer and vendor ---------------------------------------------------------------------
-
-#: A device no runner has. ``SanitizeRenderer`` keeps the device of this Direct3D string as it
-#: is (a "Radeon HD 5850" is its own bucket) and rewrites what comes after the suffix, so the
-#: page reads this prefix whether the string is sanitized or not.
-RENDERER = "ANGLE (AMD, Radeon HD 5850 Direct3D11 vs_5_0 ps_5_0, D3D11)"
-RENDERER_READ_PREFIX = "ANGLE (AMD, Radeon HD 5850 Direct3D11 vs_5_0 ps_5_0"
-VENDOR = "Google Inc. (AMD)"
 
 RENDERER_JS = """() => {
   const out = {};
@@ -320,8 +337,7 @@ def test_declared_numeric_parameters_replace_the_hosts_and_webgl2_only_names_sta
 
 
 def test_declared_renderer_and_vendor_are_read_in_every_form(firefox_binary):
-    declared = _read(firefox_binary, {"zoom.stealth.webgl.renderer": RENDERER,
-                                      "zoom.stealth.webgl.vendor": VENDOR}, RENDERER_JS)
+    declared = _read(firefox_binary, {"zoom.stealth.webgl.persona": _persona(DECLARED_INT)}, RENDERER_JS)
     # The control: the session's own persona, the product default (the declaration gate refuses
     # an empty pair on a running engine).
     control = _read(firefox_binary, {}, RENDERER_JS)
@@ -332,9 +348,9 @@ def test_declared_renderer_and_vendor_are_read_in_every_form(firefox_binary):
         got = declared[kind]
         # Every form of the renderer: the masked constant, and the unmasked one through the
         # extension the page enables.
-        assert got["renderer"].startswith(RENDERER_READ_PREFIX), (kind, got)
+        assert got["renderer"] == RENDERER_READ, (kind, got)
         assert got["has_extension"], (kind, got)
-        assert got["unmasked_renderer"].startswith(RENDERER_READ_PREFIX), (kind, got)
+        assert got["unmasked_renderer"] == RENDERER_READ, (kind, got)
         assert got["unmasked_vendor"] == VENDOR, (kind, got)
         # The masked vendor is Firefox's own constant, whatever is declared.
         assert got["vendor"] == "Mozilla", (kind, got)
@@ -345,8 +361,8 @@ def test_declared_renderer_and_vendor_are_read_in_every_form(firefox_binary):
 
         base = control[kind]
         assert base["has_extension"], (kind, base)
-        assert not base["renderer"].startswith(RENDERER_READ_PREFIX), (kind, base)
-        assert not base["unmasked_renderer"].startswith(RENDERER_READ_PREFIX), (kind, base)
+        assert base["renderer"] != RENDERER_READ, (kind, base)
+        assert base["unmasked_renderer"] != RENDERER_READ, (kind, base)
         assert base["unmasked_vendor"] != VENDOR, (kind, base)
         assert base["vendor"] == "Mozilla", (kind, base)
         assert base["unmasked_before_extension"] is None, (kind, base)

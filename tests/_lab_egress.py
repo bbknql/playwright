@@ -14,15 +14,16 @@ This module is that declaration, made once per session by the autouse fixture of
   answers it, the echoes of IPv6 find no route, so the lab exit has no IPv6 and the address a site sees is derived from the IPv4 one), a public address (so the core does not refuse it as unroutable) that the GeoIP database of
   the lab (``scripts/ci_lab_geoip.py``: one record for every public address that is not one of its six exits) maps to New York, en-US. The same session
   as before on every runner, whatever its address and whatever its network;
-* the question WITH a proxy is answered by the proxy of the lab it goes through, never by a service of the internet. The product asks it HTTPS
-  (``https://api64.ipify.org`` through the proxy by name, or by address through a SOCKS proxy, ``_geo._LITERAL_ECHOES``), and no proxy of the tests can answer a TLS request as the service: a proxy that FORWARDS for real
-  (``Socks5TcpOnly``, the gateway of ``tests/_socks_servers.py``, the SOCKS5 server of ``test_proxy_socks_auth_e2e.py``) carried it to the
-  internet, and the launch was told the address of whatever machine ran the test, which on a GitHub runner changed (NAT) in the middle of a session:
-  ``ProxyEgressDrifted``. Such a proxy DECLARES its exit (``_socks_servers.declare_exit``) and this module answers with it, with no request at all;
-  as a backstop it refuses to forward the question (``_socks_servers.asks_the_world``), and the autouse fixture ``_no_test_asks_the_world_where_it_leaves_from``
-  of ``conftest.py`` fails the test that made it. A proxy that refuses everything past loopback (the DoH gateways, the HTTP proxy of the tests) cannot
-  carry the question anywhere: it is not declared, and its question goes to the discovery, which it refuses. A test that replaces the question
-  (``tests/_udp_line.egress_by_proxy``) does it with ``monkeypatch`` for its own duration, which undoes to this answer and not to the network;
+* the question WITH a proxy is asked, for real, THROUGH the proxy of the lab it goes through (``DeclaredExit`` passes it on to the real ``_geo._http_get``), as the
+  product asks it: HTTPS to the echoes of the core, by name or by address, and the twin of each on port 80. A proxy of the tests that relays CONNECTs
+  DECLARES its exit (``_socks_servers.declare_exit``: a row of the NAT of the lab, ``tests/_lab_echo.py``), and when it is asked the CONNECT to an echo it applies its
+  own rules to it, as to any destination, and carries it, from a source address of its own, to the ONE echo of the lab (``tests/_lab_echo.LabEcho``: HTTPS with a
+  certificate of the lab's authority, which ``REQUESTS_CA_BUNDLE`` makes trusted for the session). The address the echo answers is read from the source of the
+  connection in that table: the exit the proxy declared, in the family of the question. Nothing answers for a proxy, and no request goes to the internet. As a
+  backstop each such proxy still refuses the question that reaches it with no exit declared (``_socks_servers.asks_the_world``), and the autouse fixture
+  ``_no_test_asks_the_world_where_it_leaves_from`` of ``conftest.py`` fails the test that made it. A proxy that refuses everything past loopback (the DoH gateways,
+  the HTTP proxy of the tests with no declared exit) cannot carry the question anywhere: it declares nothing, and the question is refused there. A test that
+  replaces the question (``tests/_udp_line.egress_by_proxy``) does it with ``monkeypatch`` for its own duration, which undoes to this function and not to the network;
 * the database is the lab's too: when ``STEALTHFOX_GEOIP_MMDB`` is not set (a developer's machine; the CI legs set it) it is built here, from the same table
   and the same bytes, instead of the core asking GitHub which database is the latest.
 
@@ -39,7 +40,6 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from _servers import LocalServer
 from _socks_servers import EXIT
-from _socks_servers import declared_exit6_of, declared_exit_of
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -117,11 +117,11 @@ def echoes_of(address: Optional[str]) -> Callable[..., Reply]:
 
 
 class DeclaredExit:
-    """The replacement of ``_geo._http_get``, the echo seam of the measurement of the exit: counts the questions it answers. A question with no
-    proxy is answered :attr:`ip`; one behind a proxy that forwards for real is answered the exit that proxy declared (``_socks_servers.declare_exit``);
-    one behind a proxy that declared nothing (a proxy that refuses the world) is passed on to what answered it before. ``direct_questions`` counts
-    the measurements made with no proxy: a session with no proxy asks the question of IPv4 once for each measurement, trying its echoes in order, so
-    the first echo of IPv4 is asked once per measurement whatever answers (the echo of IPv6 is not counted: it is a
+    """The replacement of ``_geo._http_get``, the echo seam of the measurement of the exit: counts the questions it makes. A question with no proxy is
+    answered :attr:`ip`, from nothing but this declaration (a direct session has no double to stand for). A question behind a proxy is the REAL request, through that
+    proxy (``original``): the proxy of the lab that declared its exit carries it to the echo of the lab (``tests/_lab_echo.py``) and the answer is that exit; one that
+    declared none refuses it. ``direct_questions`` counts the measurements made with no proxy: a session with no proxy asks the question of IPv4 once for each
+    measurement, trying its echoes in order, so the first echo of IPv4 is asked once per measurement whatever answers (the echo of IPv6 is not counted: it is a
     second question); ``proxied_questions`` lists the proxy of every request made through one."""
 
     def __init__(self, original: Callable[..., Any], ip: str = LAB_EGRESS_IP) -> None:
@@ -135,12 +135,7 @@ class DeclaredExit:
             if url == echo_tables()[0]["v4"][0]:
                 self.direct_questions += 1
             return answer(url, self.ip)
-        server = proxies.get("https") or proxies.get("http")
-        self.proxied_questions.append(server)
-        declared = declared_exit_of(server)
-        if declared is not None:
-            declared6 = declared_exit6_of(server)
-            return answer(url, (declared, declared6) if declared6 is not None else declared)
+        self.proxied_questions.append(proxies.get("https") or proxies.get("http"))
         return self.original(url, proxies, *args, **kwargs)
 
 
@@ -148,13 +143,13 @@ def an_exit(*, verdict: Optional[str] = None, v4: Optional[str] = EXIT, v6: Opti
     """An ``invisible_core.Exit`` by hand, as the measurement would have made it, for a test that is not about the measurement: ``v4`` and ``v6``
     are the exits (addresses of the documentation ranges), the address a site sees is ``v6`` or else ``v4`` (the order Firefox connects in), and
     ``verdict`` (``coherent``, ``no``, ``unmeasured`` or ``None``: the road has no relay) is the UDP verdict the probe of the relay makes it."""
-    from invisible_core._exit import Exit, UdpProbe
+    from invisible_core._exit import UNMEASURED, Exit, Forms, UdpProbe
 
     probe = {None: None,
              "coherent": UdpProbe("mapped", v4, v6),
              "no": UdpProbe("refused"),
              "unmeasured": UdpProbe("silent")}[verdict]
-    return Exit(v6 or v4, v4, v6, probe, None)
+    return Exit(v6 or v4, v4, v6, probe, None, forms=Forms(UNMEASURED, UNMEASURED, UNMEASURED), stable=None)
 
 
 def lab_geoip() -> Any:
@@ -186,14 +181,18 @@ def use_the_lab_database(patch: Any, directory: Path, environ: Optional[Dict[str
 
 
 def install(patch: Any, directory: Path) -> Optional[DeclaredExit]:
-    """Declare the exit of the lab for the duration of ``patch`` (a ``pytest.MonkeyPatch``). None when the core is not importable: the user-path e2e
-    files run in an environment that has not got it and make their own."""
+    """Declare the exit of the lab for the duration of ``patch`` (a ``pytest.MonkeyPatch``): the question with no proxy is answered :data:`LAB_EGRESS_IP`, and
+    ``REQUESTS_CA_BUNDLE`` is the CA of the echo of the lab joined to the bundle of ``certifi`` (:func:`_lab_echo.trust_the_echo`), so that a question through a proxy
+    of the lab reaches the echo over TLS and the core verifies it. None when the core is not importable: the user-path e2e files run in an environment that has not got it and make their own."""
     try:
         from invisible_core import _geo
     except ImportError:
         return None
+    import _lab_echo
+
     declared = DeclaredExit(_geo._http_get)
     patch.setattr(_geo, "_http_get", declared)
+    _lab_echo.trust_the_echo(patch)
     use_the_lab_database(patch, directory)
     return declared
 

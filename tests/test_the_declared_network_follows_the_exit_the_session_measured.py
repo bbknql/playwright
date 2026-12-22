@@ -137,6 +137,61 @@ def test_the_environment_is_composed_from_the_exit_of_the_moment(cls, declared_e
     assert session._build_env({})[NETWORK].endswith(";v6=1")
 
 
+# -- (e) an exit with no IPv4 is told to the engine, and the road the session leaves by decides what WebRTC declares ----------------------------
+
+EXIT_HAS_NO_IPV4 = "STEALTHFOX_EXIT_HAS_NO_IPV4"
+HTTP_PROXY = {"server": "http://192.0.2.1:8080"}
+#: An exit with IPv6 and no IPv4: the address a site sees is the IPv6 one (the order Firefox connects in).
+V6_ONLY_EXIT = an_exit(v4=None, v6=V6_EXIT)
+
+
+def _env_of_a_session_on(proxy, exit_, road):
+    """The environment the engine is given for a session of seed 7 that left from ``exit_`` through ``proxy``, composed by the road the server
+    takes (``default_session``) or the one the launchers take (``_build_env``). Nothing leaves the machine: the geo step is a seam."""
+    if road == "default_session":
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(_session, "session_geo", lambda *_a, **_k: SessionGeo(
+                "America/New_York", exit_, locale=decide_session_locale("en-US")))
+            return _session.default_session(None, proxy)[1]
+    session = InvisiblePlaywright(seed=7, proxy=proxy)
+    session._exit = exit_
+    return session._build_env({})
+
+
+@pytest.mark.parametrize("road", ["build_env", "default_session"])
+@pytest.mark.parametrize("proxy", [None, HTTP_PROXY], ids=["direct", "http-proxy"])
+def test_a_session_whose_exit_has_only_ipv6_tells_the_engine_the_exit_has_no_ipv4(proxy, road, declared_engine):
+    """The engine needs the fact of the exit (TCP from it cannot reach an IPv4 literal: the DNS-over-HTTPS bootstrap), whatever it is told about
+    the adapter of WebRTC. The variable is composed by the core from the exit of the session, with a proxy or without."""
+    env = _env_of_a_session_on(proxy, V6_ONLY_EXIT, road)
+    assert env.get(EXIT_HAS_NO_IPV4) == "1", env.get(EXIT_HAS_NO_IPV4)
+
+
+@pytest.mark.parametrize("road", ["build_env", "default_session"])
+@pytest.mark.parametrize("exit_", [an_exit(), an_exit(v6=V6_EXIT), an_exit(v4=None, v6=None)], ids=["ipv4", "dual-stack", "nothing-known"])
+def test_a_session_whose_exit_has_ipv4_or_is_unknown_carries_no_such_variable(exit_, road, declared_engine):
+    assert EXIT_HAS_NO_IPV4 not in _env_of_a_session_on(None, exit_, road)
+
+
+@pytest.mark.parametrize("road", ["build_env", "default_session"])
+def test_an_ipv6_only_exit_behind_an_http_proxy_declares_v4_none_and_v6(road, declared_engine):
+    """The declaration follows the exit alone, on every road: a retail Firefox on a line with only IPv6 has no IPv4 host candidate, and the engine 77
+    gives the IPv6 host entry as a fact of the road, with or without a UDP that leaves by the exit. So behind an HTTP proxy (no UDP at all for WebRTC)
+    an exit with IPv6 and no IPv4 declares ``v4=none;v6=1``, as it does on a direct launch. Source: core PR #453 (``declared_network`` takes ``v4=none``
+    from ``exit.has_no_ipv4`` alone), the decision core-12 as rewritten there, and the dual-stack cells ``proxy-http-v6``, ``proxy-https-v6``,
+    ``proxy-socks5-v4-v6`` and ``proxy-socks5-none-v6`` of ``test_dualstack_matrix_verdict.py``, which read no IPv4 host candidate."""
+    declared = _env_of_a_session_on(HTTP_PROXY, V6_ONLY_EXIT, road)[NETWORK]
+    v4, v6 = declared.split(";")
+    assert v4 == "v4=none", declared
+    assert v6 == "v6=1", declared
+
+
+@pytest.mark.parametrize("road", ["build_env", "default_session"])
+def test_an_ipv6_only_exit_on_a_direct_launch_declares_no_ipv4_adapter(road, declared_engine):
+    """The same declaration with no proxy: the UDP of WebRTC leaves from the exit, and the exit has no IPv4."""
+    assert _env_of_a_session_on(None, V6_ONLY_EXIT, road)[NETWORK] == "v4=none;v6=1"
+
+
 # -- (b) the UDP verdict that goes to the server is the one the exit derives ---------------------------------------------------------------------
 
 @pytest.mark.parametrize("cls", SESSIONS)
@@ -154,10 +209,11 @@ def test_the_udp_verdict_in_the_prefs_is_the_one_the_exit_derives(cls, verdict, 
 def test_a_relay_that_carries_one_family_of_a_dual_stack_exit_is_not_coherent_and_the_prefs_say_no(cls):
     """An IPv6 exit with a relay that carries only IPv4 has no server-reflexive candidate: the core judges it per family, and the verdict that
     travels is the core's, never a copy made here."""
-    from invisible_core._exit import Exit, UdpProbe
+    from invisible_core._exit import UNMEASURED, Exit, Forms, UdpProbe
 
     session = cls(seed=7)
-    exit_ = Exit(V6_EXIT, "203.0.113.7", V6_EXIT, UdpProbe("mapped", "203.0.113.7", None), None)
+    exit_ = Exit(V6_EXIT, "203.0.113.7", V6_EXIT, UdpProbe("mapped", "203.0.113.7", None), None,
+                 forms=Forms(UNMEASURED, UNMEASURED, UNMEASURED), stable=None)
     _session.apply_session_geo(session, SessionGeo("America/New_York", exit_, locale=decide_session_locale("en-US")))
     assert session._exit.udp_verdict == "no"
     assert _exit_in(session._build_prefs()).udp_verdict == "no"

@@ -11,6 +11,9 @@ What is held, with no browser and no lab:
   lab when it is not;
 * the record of a run that wrote none (a run that was cut, or that died) is written to its ``out.json`` at the moment it is born, and a run that failed or was cut leaves the slices of the servers' records
   (``<run>.servers.json``) beside it: a job cancelled later (run 49135577921, leg windows.2) loses neither;
+* every run (``execute``) is born with the doubles of the fake proxies as new: the processes of the proxies are asked to reset before the marks of the logs are taken, and a reset that is not answered is the record of a run that was not launched;
+* a run of ours on a road that is a proxy has a channel to its executor: the executor asks for a mark of the proxies when its launch has returned (``lab.MARK_REQUEST``), ``execute`` asks every process of proxies and answers it,
+  and a mark that is not answered is the record of a run that was not launched; any other run has no channel and is never waited on;
 * the executor writes one line to ``<run>.phase.txt`` BEFORE each phase starts (``_dualstack_phases``), so the file is there while the run is executed, and the record of a cut run names the last phase.
 """
 from __future__ import annotations
@@ -27,6 +30,7 @@ from typing import Any, Dict, List
 import pytest
 
 import _dualstack_cells as cells
+import _dualstack_lab as lab
 import _dualstack_matrix as matrix
 import _dualstack_phases as phases
 import test_dualstack_matrix_e2e as e2e
@@ -185,6 +189,18 @@ def test_a_run_that_was_measured_cleanly_leaves_no_servers_file(tmp_path, monkey
     assert (report / "runs" / "ours-clean.out.json").is_file() and not (report / "runs" / "ours-clean.servers.json").exists()
 
 
+@pytest.mark.parametrize("side", ["ours", "retail"])
+def test_a_preconnect_run_that_was_measured_cleanly_keeps_its_servers_file(tmp_path, monkeypatch, side):
+    """The preconnect cells are read from the site's accepts (``conn``) and its ``?v=`` requests, and from the proxy's slice: they are kept for every run of the executor, ours and retail, clean or not."""
+    world = _lab(tmp_path)
+    _child_with_phases(monkeypatch, world, "open(sys.argv[1], 'w').write(json.dumps({'side': %r, 'name': 'ok', 'launch': {'ok': True}, 'errors': []}))" % side)
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    e2e.execute(world, "%s-preconnect" % side, matrix.EXECUTOR_PRECONNECT, side, {"name": "ok"}, "cli46", [ROAD], watch=False)
+    servers = json.loads((report / "runs" / ("%s-preconnect.servers.json" % side)).read_text(encoding="utf-8"))
+    assert servers["servers"]["site"] == [{"service": "site", "event": "request"}] and servers["servers"]["proxy"] == [{"proxy": ROAD.name, "target": "dual"}], servers
+
+
 def test_the_servers_file_keeps_the_last_records_and_says_how_many_it_dropped(tmp_path, monkeypatch):
     monkeypatch.setattr(e2e, "SERVERS_ROWS_KEPT", 3)
     data = matrix.RunData(record={}, site_log=[{"n": n} for n in range(5)])
@@ -275,3 +291,211 @@ def test_the_executor_follows_its_phases_in_a_file_next_to_its_out_file(tmp_path
     out = tmp_path / "runs" / "ours-main.out.json"
     assert cells.main(["run", "--side", "ours", "--case", str(case_file), "--out", str(out)]) == 0
     assert phases.lines(tmp_path / "runs" / "ours-main.phase.txt")[0].endswith(" launching") and out.is_file()
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the doubles of the proxies are new for each run
+
+class _Proxies:
+    """A stand-in for a process of the fake proxies (``lab.ServerProcess`` started to reset): it says when it was asked, and fails when it is told to."""
+
+    def __init__(self, events: List[str], fails: bool = False, fails_to_mark: bool = False) -> None:
+        self.events, self.fails, self.fails_to_mark = events, fails, fails_to_mark
+
+    def mark(self) -> None:
+        self.events.append("mark")
+        if self.fails_to_mark:
+            raise lab.LabError("the proxies-px server did not print MARK after mark (exit None); its proxies may not have written their marks")
+
+    def reset(self) -> None:
+        self.events.append("reset")
+        if self.fails:
+            raise lab.LabError("the proxies-px server did not print RESET after reset (exit None); its proxies may still hold the state of the run before")
+
+
+def test_every_run_asks_every_process_of_proxies_to_reset_before_the_marks_of_the_logs_are_taken(tmp_path, monkeypatch):
+    _child(monkeypatch, "import sys; open(sys.argv[1], 'w').write('{\"side\": \"ours\", \"name\": \"ok\", \"launch\": {\"ok\": true}, \"errors\": []}')")
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(tmp_path / "report"))
+    world = _world(tmp_path)
+    events: List[str] = []
+    world.proxy_servers = [_Proxies(events), _Proxies(events)]
+    marks = world.marks
+    monkeypatch.setattr(world, "marks", lambda: events.append("marks") or marks())
+    e2e.execute(world, "retail-one", matrix.EXECUTOR_CELLS, "retail", {"name": "one"}, "cli46", [], watch=False)
+    e2e.execute(world, "ours-one", matrix.EXECUTOR_CELLS, "ours", {"name": "one"}, "cli46", [], watch=False)
+    assert events == ["reset", "reset", "marks"] * 2, "each run, whichever its side, resets every process before its marks: %s" % events
+
+
+def test_a_run_of_ours_that_reads_prefs_launches_that_reading_before_the_reset_of_the_proxies_and_the_marks_of_the_logs(tmp_path, monkeypatch):
+    """The launch that reads the prefs goes through the doubles of the proxies too: it comes first, so the measured run is born with new doubles and that launch is outside its slice of the logs."""
+    _child(monkeypatch, "import sys; open(sys.argv[1], 'w').write('{\"side\": \"ours\", \"name\": \"ok\", \"launch\": {\"ok\": true}, \"errors\": []}')")
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(tmp_path / "report"))
+    world = _world(tmp_path)
+    events: List[str] = []
+    marks = world.marks
+    monkeypatch.setattr(e2e, "read_build_prefs", lambda *arguments: events.append("read_build_prefs") or {"build_prefs": {}, "errors": [], "launch": None, "seconds": 0.0})
+    monkeypatch.setattr(world, "reset_proxies", lambda: events.append("reset_proxies"))
+    monkeypatch.setattr(world, "marks", lambda: events.append("marks") or marks())
+    e2e.execute(world, "ours-prefs", matrix.EXECUTOR_CELLS, "ours", {"name": "prefs", "read_prefs": ["network.proxy.type"]}, "cli46", [], watch=False)
+    assert events == ["read_build_prefs", "reset_proxies", "marks"], "the reading of the prefs, then the reset of the proxies, then the marks of the logs: %s" % events
+
+
+def test_a_run_whose_proxies_were_not_reset_is_not_made_and_its_record_says_so(tmp_path, monkeypatch):
+    _child(monkeypatch, "import sys; open(sys.argv[1] + '.ran', 'w').write('x')")
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    world = _world(tmp_path)
+    world.proxy_servers = [_Proxies([], fails=True)]
+    data = e2e.execute(world, "ours-stale", matrix.EXECUTOR_CELLS, "ours", {"name": "stale"}, "cli46", [], watch=False)
+    message = data.record["launch"]["error"]["message"]
+    assert "not launched: lab error, no finding about ours: the fake proxies were not reset before the run: the proxies-px server did not print RESET" in message, message
+    assert json.loads((report / "runs" / "ours-stale.out.json").read_text(encoding="utf-8"))["launch"]["ok"] is False, "the record is kept in the report folder like every run's"
+    assert not list((report / "runs").glob("*.ran")), "the child of the run was never started"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a run of ours on a road asks its parent for a mark of the proxies
+
+PROXY_ROAD = {"kind": "http", "host": "127.0.0.1", "port": 8080}
+#: A stand-in for the executor of a run of ours: it asks for the mark on its standard output as ``ask_for_mark`` does, writes what the parent answered beside its out file, and then its record.
+ASKS = ("import json, sys\nsys.stdout.write(%r + '\\n'); sys.stdout.flush()\nanswer = sys.stdin.readline().strip()\nopen(sys.argv[1] + '.answer', 'w').write(answer)\n"
+        "open(sys.argv[1], 'w').write(json.dumps({'side': 'ours', 'name': 'ok', 'launch': {'ok': True}, 'errors': []}))") % lab.MARK_REQUEST
+
+
+def test_a_run_of_ours_on_a_road_has_its_request_for_a_mark_relayed_to_every_process_of_proxies_and_answered(tmp_path, monkeypatch):
+    _child(monkeypatch, ASKS)
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    world = _world(tmp_path)
+    events: List[str] = []
+    world.proxy_servers = [_Proxies(events), _Proxies(events)]
+    data = e2e.execute(world, "ours-marks", matrix.EXECUTOR_CELLS, "ours", {"name": "ok", "road": PROXY_ROAD}, "cli46", [], watch=False)
+    assert data.record["launch"]["ok"] is True, data.record
+    assert events == ["reset", "reset", "mark", "mark"], "the request comes after the reset of the run, and every process is asked: %s" % events
+    assert (report / "runs" / "ours-marks.out.json.answer").read_text(encoding="utf-8") == lab.MARK_ANSWER, "the executor was answered"
+    assert json.loads((world.work / "runs" / "ours-marks.case.json").read_text(encoding="utf-8"))["mark_channel"] is True, "the case tells the executor that the channel exists"
+
+
+def test_a_mark_that_is_not_answered_by_a_process_of_proxies_is_a_lab_error_and_the_executor_is_told(tmp_path, monkeypatch):
+    _child(monkeypatch, ASKS)
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    world = _world(tmp_path)
+    world.proxy_servers = [_Proxies([], fails_to_mark=True)]
+    data = e2e.execute(world, "ours-unmarked", matrix.EXECUTOR_CELLS, "ours", {"name": "ok", "road": PROXY_ROAD}, "cli46", [], watch=False)
+    message = data.record["launch"]["error"]["message"]
+    assert "not launched: lab error, no finding about ours: the fake proxies were not marked at the launch of the run: the proxies-px server did not print MARK" in message, message
+    assert (report / "runs" / "ours-unmarked.out.json.answer").read_text(encoding="utf-8") == lab.MARK_FAILED, "the executor was answered that the mark failed"
+    assert json.loads((report / "runs" / "ours-unmarked.out.json").read_text(encoding="utf-8"))["launch"]["ok"] is False
+
+
+@pytest.mark.parametrize("side, road", [("retail", PROXY_ROAD), ("ours", {"kind": "direct"}), ("ours-remote", PROXY_ROAD)])
+def test_a_run_that_has_no_road_of_ours_in_process_has_no_channel_and_never_asks(tmp_path, monkeypatch, side, road):
+    _child(monkeypatch, "import sys; open(sys.argv[1], 'w').write('{\"side\": \"ours\", \"name\": \"ok\", \"launch\": {\"ok\": true}, \"errors\": []}')")
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(tmp_path / "report"))
+    world = _world(tmp_path)
+    events: List[str] = []
+    world.proxy_servers = [_Proxies(events)]
+    e2e.execute(world, "%s-plain" % side, matrix.EXECUTOR_CELLS, side, {"name": "ok", "road": road}, "cli46", [], watch=False)
+    assert events == ["reset"], events
+    assert "mark_channel" not in json.loads((world.work / "runs" / ("%s-plain.case.json" % side)).read_text(encoding="utf-8"))
+
+
+class _Out:
+    def __init__(self) -> None:
+        self.text = ""
+
+    def write(self, text: str) -> None:
+        self.text += text
+
+    def flush(self) -> None:
+        pass
+
+
+class _In:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def readline(self) -> str:
+        line, _, self.text = self.text.partition("\n")
+        return line
+
+
+@pytest.mark.parametrize("said, failed", [(lab.MARK_ANSWER + "\n", False), (lab.MARK_FAILED + "\n", True), ("", True)])
+def test_the_executor_writes_its_request_and_waits_for_the_line_of_its_parent(said, failed):
+    out = _Out()
+    if failed:
+        with pytest.raises(lab.LabError, match="the parent answered the request for a mark with"):
+            cells.ask_for_mark(out, _In(said), 30.0)
+    else:
+        cells.ask_for_mark(out, _In(said), 30.0)
+    assert out.text == lab.MARK_REQUEST + "\n", "the request is one line, alone"
+
+
+def test_the_case_has_a_mark_channel_only_where_the_run_can_ask():
+    assert cells.parse_case({"name": "x"}, "ours")["mark_channel"] is False, "a case without the key (the executor run by hand) has no channel"
+    on = {"name": "x", "road": PROXY_ROAD, "mark_channel": True}
+    assert cells.parse_case(on, "ours")["mark_channel"] is True
+    for side, road in (("retail", PROXY_ROAD), ("ours-remote", PROXY_ROAD), ("ours", {"kind": "direct"})):
+        with pytest.raises(cells.CaseError, match="mark_channel"):
+            cells.parse_case(dict(on, road=road), side)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the launch that reads the prefs of ours
+
+def test_the_launch_that_reads_the_prefs_has_a_deadline_of_its_own_and_both_deadlines_fit_in_every_dualstack_job():
+    """The launch comes before the run, so a job can be asked to cut both: the deadline of the one and of the other, summed, is below the timeout of every leg (780 s against 900 s), and a hang of either is named here."""
+    prefs = getattr(e2e, "PREFS_DEADLINE_S", None)
+    assert prefs is not None, "the e2e module has no deadline of its own for the launch that reads the prefs of ours"
+    assert 0 < prefs < e2e.CASE_DEADLINE_S, "the launch of a browser that reads one value is shorter than a run: %s against %s" % (prefs, e2e.CASE_DEADLINE_S)
+    for row in LEG_ROWS:
+        assert prefs + e2e.CASE_DEADLINE_S < row["timeout_minutes"] * 60, "%s: the launch (%.0f s) and the run (%.0f s) may both be cut, and the job lasts %d s" % (row["id"], prefs, e2e.CASE_DEADLINE_S, row["timeout_minutes"] * 60)
+
+
+def test_the_records_of_a_connection_accepted_before_the_run_are_not_the_runs_even_when_they_arrive_after_its_mark(tmp_path):
+    """The launch that reads the prefs of ours ends before the run begins, and a request of one of its connections that the server reads after the mark is of that launch: the slice is by arrival order and by connection, not by the moment of a write."""
+    world = _world(tmp_path)
+    log = world.services_log
+
+    def write(*records: Dict[str, Any]) -> None:
+        with open(log, "a", encoding="utf-8") as out:
+            for record in records:
+                out.write(json.dumps(record) + "\n")
+
+    write({"service": "site", "event": "accept", "conn": 1}, {"service": "site", "event": "handshake", "conn": 1})
+    marks = world.marks()
+    write({"service": "site", "event": "request", "conn": 1, "path": "/late"}, {"service": "hint", "event": "accept", "conn": 1}, {"service": "site", "event": "accept", "conn": 2},
+          {"service": "site", "event": "request", "conn": 2, "path": "/family"}, {"service": "site", "event": "datagram", "client": "cli46"})
+    seen = [(r["service"], r.get("conn"), r["event"]) for r in world.since(marks, log)]
+    assert seen == [("hint", 1, "accept"), ("site", 2, "accept"), ("site", 2, "request"), ("site", None, "datagram")], "the late request of the connection 1 of the site is not the run's; the same number at another service is another connection: %s" % seen
+
+
+def _answer_written(monkeypatch: pytest.MonkeyPatch, text: Any, code: int = 0) -> None:
+    """``read_build_prefs`` starts the command ``prefs``: a stand-in that writes ``text`` (None: nothing) to the ``--out`` file it is given and ends with ``code``."""
+    class Command:
+        def __init__(self, argv: List[str], **kwargs: Any) -> None:
+            self.pid, self.returncode = 0, code
+            if text is not None:
+                Path(argv[argv.index("--out") + 1]).write_text(text, encoding="utf-8")
+
+        def communicate(self, timeout: Any = None) -> Any:
+            return None, None
+
+    monkeypatch.setattr(e2e.subprocess, "Popen", Command)
+
+
+PREF = "network.http.http3.idle_timeout"
+
+
+@pytest.mark.parametrize("text, code, reason", [
+    pytest.param('{"build_prefs": {"network.http.http3.id', 0, "cannot be read", id="the-answer-was-cut"),
+    pytest.param("[]", 0, "has not the shape", id="the-answer-is-not-an-object"),
+    pytest.param(None, 3, "exited 3 and wrote no answer", id="no-answer"),
+    pytest.param('{"build_prefs": {}, "errors": []}', 0, "has no entry for " + PREF, id="the-answer-lacks-the-pref"),
+])
+def test_an_answer_of_the_command_that_reads_the_prefs_that_is_cut_or_missing_is_unmeasured_with_its_reason_and_never_an_exception(monkeypatch, tmp_path, text, code, reason):
+    _answer_written(monkeypatch, text, code)
+    world = _world(tmp_path)
+    case = {"read_prefs": [PREF]}
+    answer = e2e.read_build_prefs(world, "ours-x", "ours", case, tmp_path / "case.json", tmp_path, "cli46")
+    assert answer["build_prefs"][PREF]["value"] == cells.UNMEASURED, "no value of the browser was read: %s" % answer
+    assert len(answer["errors"]) == 1 and reason in answer["errors"][0], answer["errors"]
+    assert isinstance(answer["seconds"], float), "the duration of the launch that reads the prefs is a measure the record carries, in each way the command ends: %s" % answer

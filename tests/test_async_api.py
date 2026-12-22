@@ -67,10 +67,13 @@ def test_async_and_sync_share_seed_for_same_input():
 
 
 @pytest.mark.unit
-def test_async_seed_coerced_from_float():
-    """``int(seed)`` truncation - matches sync clamping behaviour."""
-    ip = AsyncIP(seed=42.9)
-    assert ip.seed == 42
+def test_async_seed_that_is_not_an_int_is_refused():
+    """A seed is an int in ``0 .. 2**31 - 1``: the core refuses anything else where the seed enters, and a float is
+    no longer truncated."""
+    with pytest.raises(ValueError):
+        AsyncIP(seed=42.9)
+    with pytest.raises(ValueError):
+        SyncIP(seed=42.9)
 
 
 @pytest.mark.unit
@@ -132,12 +135,8 @@ def test_both_apis_declare_the_same_lifetime_machinery():
     #
     # Sync-only members, each with its reason. Anything not listed must exist
     # on both - that is the whole mechanism.
-    sync_only = {
-        # A pass-through returning self._default_context_kwargs(), kept because
-        # three tests pin the persistent-context surface through it. The async
-        # class calls _default_context_kwargs directly, i.e. the same values.
-        "_persistent_context_kwargs",
-    }
+    # None today: `_persistent_context_kwargs` is in `_session.CommonLaunch` and both classes hand it to `launch_persistent_context`.
+    sync_only: set = set()
     sync = {n for n in dir(launcher.InvisiblePlaywright(seed=1))
             if not n.startswith("__")}
     asyn = {n for n in dir(async_api.InvisiblePlaywright(seed=1))

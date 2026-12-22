@@ -98,13 +98,15 @@ def test_default_context_viewport_subtracts_window_chrome():
 @pytest.mark.unit
 def test_default_context_viewport_follows_a_pinned_taskbar():
     """A pinned taskbar has to move the viewport, or the wrapper is still
-    deriving it from a constant of its own."""
-    ip = InvisiblePlaywright(seed=42, pin={"screen.taskbar_px": 72})
+    deriving it from a constant of its own. The pin is in CSS pixels, and a Windows 11 taskbar is 48 at every scale or it
+    hides and the work area is the whole screen (https://learn.microsoft.com/dotnet/api/system.windows.forms.screen.workingarea):
+    0 is a taskbar that hides, so the viewport is taller than with the 48 of the seed; 72 is a taskbar no Windows 11 draws."""
+    ip = InvisiblePlaywright(seed=42, pin={"screen.taskbar_px": 0})
     kw = ip._default_context_kwargs()
     p = ip._profile
-    assert p.screen.taskbar_px == 72
+    assert p.screen.taskbar_px == 0
     unpinned = InvisiblePlaywright(seed=42)._default_context_kwargs()
-    assert kw["viewport"]["height"] < unpinned["viewport"]["height"]
+    assert kw["viewport"]["height"] > unpinned["viewport"]["height"]
     assert (kw["viewport"]["width"], kw["viewport"]["height"]) == p.screen.viewport
 
 
@@ -192,7 +194,7 @@ def test_build_env_carries_the_declared_network(declared_engine):
     ip = InvisiblePlaywright(seed=42)
     ip._exit = an_exit()        # what the geo step of __enter__ keeps
     env = ip._build_env({})
-    assert env["STEALTHFOX_WEBRTC_NETWORK"] == network_to_declare(42, ip._exit)
+    assert env["STEALTHFOX_WEBRTC_NETWORK"] == network_to_declare(42, ip._exit, proxy=None)
 
 
 @pytest.mark.unit
@@ -215,7 +217,7 @@ def test_build_env_drops_the_variables_the_display_names_absent():
     ``None`` value and, worse, keep ``WAYLAND_DISPLAY``."""
     from invisible_playwright._session import build_env
     base = {"PATH": "/usr/bin", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}
-    env = build_env(network_declared=None, base_env=base,
+    env = build_env(network_declared=None, exit_has_no_ipv4=False, windows_version_declared=None, base_env=base,
                     display_env={"DISPLAY": ":123", "GDK_BACKEND": "x11",
                                  "WAYLAND_DISPLAY": None, "PULSE_SERVER": None})
     assert env["DISPLAY"] == ":123"

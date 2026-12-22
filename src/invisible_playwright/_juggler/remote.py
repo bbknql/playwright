@@ -37,8 +37,17 @@ keeps them on the client record (`RemoteClient.handshake`); none of them
 changes the launch. There is no version check, no 428 and no limit of ours: any
 client is accepted, whatever it says it is. What a client can still choose is
 what Playwright lets a client choose per context (`newContext` options); the
-server fills the ones it omitted from the session's profile (viewport, screen,
-locale, timezone), and `context_options_override=True` makes the server's win.
+server fills the ones it omitted from the session's profile (viewport, screen;
+the locale, the timezone and the position are the session's at that moment, given
+by the browser that holds the persona file), and `context_options_override=True`
+makes the server's win.
+
+THE ZONE AND THE POSITION FOLLOW THE EXIT, as in the in-process client. Before a context or a page is made (`RemoteEndpoint._prepared`) the
+exit of the session is measured again, at most every 120 s (`_follow_exit`: the same rule, detector and function as `InvisiblePlaywright`), and
+what moved goes into the defaults of the contexts made from then on and to every live context that took the zone or the position from them. The
+language does not change. THE ROAD FOLLOWS TOO: an exit that changed with the families of the launch is told to the engine once per check (the road of the new
+exit, its UDP measured again), and the one that came back gets the road of the launch; a changed family set keeps it. The measurement holds the worker that serves
+the call, up to 20 s every 120 s, and the UDP of a new exit up to the end of nICEr's schedule more.
 
 LIMITS OF THIS FIRST VERSION, said instead of hidden.
   * `launchPersistentContext` and `profile_dir` are not served.
@@ -72,8 +81,8 @@ from urllib.parse import parse_qs, urlsplit
 from . import memprobe, wire
 from .dispatcher import Deferred, ProtocolException
 from .server import (BrowserDispatcher, BrowserTypeDispatcher, JugglerServer,
-                     LocalUtilsDispatcher, RefusingDispatcher, context_defaults_for)
-from .transport import _error_payload
+                     EXIT_DEFAULTS, LocalUtilsDispatcher, RefusingDispatcher, _target_is_gone, context_defaults_for)
+from .transport import Turns, _error_payload
 
 #: The client whose call a worker thread is answering.
 CURRENT_CLIENT: "contextvars.ContextVar[Optional[RemoteClient]]" = (
@@ -132,6 +141,8 @@ class RemoteClient:
         self.handshake = handshake
         self.alive = True
         self.initialized = False
+        #: The order of this connection's messages that need none of the client's waiting (see `transport.Turns`).
+        self.turns = Turns()
         self._outbox: "asyncio.Queue" = asyncio.Queue()
 
     def post(self, text: str) -> None:
@@ -185,6 +196,11 @@ class RemoteClient:
             pass
 
 
+#: Which of the zone and the position (``timezoneId``, ``geolocation``) the context the current call creates takes from the session's defaults, or None:
+#: `RemoteEndpoint._prepared` sets it, `_SharedServer.register` reads it when the context is registered, `RemoteEndpoint._dispatch` clears it.
+TAKEN_FROM_SESSION: "contextvars.ContextVar[Optional[frozenset]]" = contextvars.ContextVar("invpw_taken_from_session", default=None)
+
+
 class _SharedServer(JugglerServer):
     """The registry of a served browser: it knows who owns what."""
 
@@ -196,6 +212,9 @@ class _SharedServer(JugglerServer):
         obj._owner = CURRENT_CLIENT.get(None) or getattr(
             getattr(obj, "parent", None), "_owner", None)
         super().register(obj)
+        taken = TAKEN_FROM_SESSION.get()
+        if taken and obj.TYPE == "BrowserContext" and self.endpoint is not None:
+            self.endpoint.session_geo_contexts[obj.guid] = taken
 
     def send_up(self, message: Dict) -> None:
         if self.endpoint is not None:
@@ -204,6 +223,7 @@ class _SharedServer(JugglerServer):
     def unregister(self, obj: Any) -> None:
         super().unregister(obj)
         if obj.TYPE == "BrowserContext" and self.endpoint is not None:
+            self.endpoint.session_geo_contexts.pop(obj.guid, None)
             self.endpoint.context_closed()
 
 
@@ -267,11 +287,18 @@ class RemoteEndpoint:
 
     WORKERS = 8
 
+    #: Without a session (a registry of the unit tests, built with no launch) nothing follows an exit and the owner wrote no option.
+    session: Any = None
+    owner_options: frozenset = frozenset()
+
     def __init__(self, server: _SharedServer, browser_type: BrowserTypeDispatcher,
                  browser: Any, *, host: str = DEFAULT_HOST, port: int = 0,
                  path: Optional[str] = None,
                  context_defaults: Optional[Dict] = None,
-                 context_options_override: bool = False) -> None:
+                 context_options_override: bool = False,
+                 session: Any = None,
+                 rebuild_defaults: Optional[Callable[[], Dict]] = None,
+                 owner_options: Optional[Dict] = None) -> None:
         self.server = server
         self.browser_type = browser_type
         self.browser = browser
@@ -280,6 +307,14 @@ class RemoteEndpoint:
         self.token = path or secrets.token_urlsafe(18)
         self.context_defaults = dict(context_defaults or {})
         self.context_options_override = context_options_override
+        #: The session of the launch, whose zone and position follow its exit (`_follow_exit`), and what makes `context_defaults` again from it
+        #: (`rebuild_defaults`: the session's defaults with the same downloads and the options the owner of the server wrote, `owner_options`).
+        self.session = session
+        self.rebuild_defaults = rebuild_defaults
+        self.owner_options = frozenset(owner_options or ())
+        #: guid -> which of ``timezoneId`` and ``geolocation`` a live context took from the session's defaults.
+        self.session_geo_contexts: Dict[str, frozenset] = {}
+        self._exit_lock = threading.Lock()
         self.clients: List[RemoteClient] = []
         #: The last few: each one holds its traceback, and a client that keeps
         #: asking for what is not JSON must not grow it for the life of the browser.
@@ -438,16 +473,18 @@ class RemoteEndpoint:
                 except ValueError as bad:
                     await ws.close(1003, ("not a protocol message: %s" % bad)[:120])
                     break
-                self._jobs.put((client, message))
+                # ⛔ THE TURN IS TAKEN HERE, in the order the connection delivers its messages: the workers cannot give that order back.
+                self._jobs.put((client, message, client.turns.admit(message)))
         except Exception:
             pass
         finally:
+            client.turns.end()      # no worker of this client waits for a turn the connection will never close
             client.stop_pump()
             with self._lock:
                 if client in self.clients:
                     self.clients.remove(client)
             pump.cancel()
-            self._jobs.put((client, None))  # the leaving, in the pool
+            self._jobs.put((client, None, None))  # the leaving, in the pool
 
     # ── the worker side ─────────────────────────────────────────────────────
     def _work(self) -> None:
@@ -455,16 +492,19 @@ class RemoteEndpoint:
             item = self._jobs.get()
             if item is None:
                 return
-            client, message = item
+            client, message, ticket = item
             token = CURRENT_CLIENT.set(client)
             try:
                 if message is None:
                     self._client_gone(client)
                 else:
+                    client.turns.wait(ticket, message)
                     self._answer(client, message)
             except Exception:
                 pass
             finally:
+                if message is not None:
+                    client.turns.done(ticket)
                 CURRENT_CLIENT.reset(token)
 
     def _answer(self, client: RemoteClient, message: Dict) -> None:
@@ -496,22 +536,103 @@ class RemoteEndpoint:
             raise ProtocolException(
                 "no object %r to answer %r: it was never created"
                 % (guid, method))
-        return self.server.handle(self._prepared(message))
+        token = TAKEN_FROM_SESSION.set(None)
+        try:
+            return self.server.handle(self._prepared(message))
+        finally:
+            TAKEN_FROM_SESSION.reset(token)
 
     def _prepared(self, message: Dict) -> Dict:
         """What a standard client does not say and this server needs: the
-        page's number, and the session's defaults for a context."""
+        page's number, and the session's defaults for a context.
+
+        Before a context or a page is made the exit of the session is checked (`_follow_exit`), so the defaults it is given are those of the exit it
+        leaves from now. The check measures through the proxy and holds this worker of the transport for it, up to 20 s every 120 s: the cost the
+        in-process client has too, accepted."""
         method = message.get("method")
         if method not in ("newPage", "newContext"):
             return message
+        self._follow_exit()
         params = dict(message.get("params") or {})
         if method == "newPage" and "pageNumber" not in params:
             params["pageNumber"] = next(self._pages)
         if message.get("guid") == self.browser.guid:
-            for key, value in context_defaults_for(self.context_defaults, params.get("noDefaultViewport"), params.get("proxy")).items():
+            # The zone, the language and the position of a context are the session's NOW, and the browser that holds the persona file gives them
+            # (`BrowserDispatcher._given_the_session_s_values`): what this endpoint took at the launch is not written into the context. The ones the
+            # owner of the server wrote (`owner_options`) are the owner's and stay. With `context_options_override` the session wins over what the
+            # client wrote for them too, so the client's own are taken out.
+            taken = set()
+            session_decides = self.browser.live is not None and not params.get("proxy")
+            defaults = context_defaults_for(self.context_defaults, params.get("noDefaultViewport"), params.get("proxy"))
+            if session_decides:
+                given = tuple(key for key in EXIT_DEFAULTS if key not in self.owner_options)
+                defaults = {key: value for key, value in defaults.items() if key not in given}
+                if self.context_options_override:
+                    for key in given:
+                        params.pop(key, None)
+            for key, value in defaults.items():
                 if self.context_options_override or key not in params:
                     params[key] = value
+                    if key in ("timezoneId", "geolocation") and key not in self.owner_options:
+                        taken.add(key)
+            TAKEN_FROM_SESSION.set(frozenset(taken) or None)
         return dict(message, params=params)
+
+    def _follow_exit(self) -> None:
+        """Make the zone, the position and the road of the session follow its exit, as the in-process client does (`InvisiblePlaywright._segui_uscita`): the
+        same rule for when to measure (`_exit_check_is_due`), the same detector (`egress_ancora_valido`), the same function (`follow_exit`) and the same rule for the
+        road (`road_to_follow`, through `CommonLaunch._road_to_follow`).
+        What moved is in the defaults of the contexts made from now on, and goes to every live context that took it from them (`setSessionGeo`
+        on its dispatcher). A context with a proxy of its own, or with the zone or the position its client wrote, took nothing and is not touched.
+        The road goes to this server's own browser, once per check (`op_set_session_road`, the code the in-process client's `setSessionRoad` reaches): when the
+        exit changed and has the families of the launch, the road of the new exit with its UDP measured again; when it came back, the road of the launch. A
+        measurement or a command that fails because the target is gone leaves the road as it was, and the page opens; a command that is refused reaches the caller. A changed family set keeps the road of the launch (known limit)."""
+        session = self.session
+        if session is None:
+            return
+        from invisible_playwright import _session
+        failure: Optional[BaseException] = None
+        with self._exit_lock:
+            if not session._exit_check_is_due():
+                return
+            outcome, current = _session.egress_ancora_valido(session._proxy, session._exit)
+            live = self.browser.live is not None
+            # With a persona file the browser holds the values and the contexts that follow them: ONE command with the target (`op_set_session_geo`, as the in-process
+            # client sends it); without one, the fields that moved go to the contexts that took them.
+            changes = _session.exit_target(session, outcome, current) if live else _session.follow_exit(session, outcome, current)
+            # The browser of this server is the one the road goes to, so it is the owner of the road for `_road_to_follow` (which sends nothing when it has none).
+            session._road_owner = self.browser
+            road = session._road_to_follow(outcome, current)
+            if road is not None:
+                try:
+                    self.browser.op_set_session_road(session._road_params(road))
+                    session._road_exit = road
+                except Exception as error:          # noqa: BLE001 - a channel fault (the target is gone) leaves the road as it was and the page opens; a refusal (the command is wrong: ours, repeating it changes nothing) reaches the caller after the rest, as `op_set_session_geo` does below
+                    if not _target_is_gone(error):
+                        failure = error
+            if live:
+                self.browser.op_set_session_geo(changes)        # an error rises: the next check carries the same target again
+                if failure is not None:
+                    raise failure
+                return
+            if not changes:
+                if failure is not None:
+                    raise failure
+                return
+            if self.rebuild_defaults is not None:
+                self.context_defaults = dict(self.rebuild_defaults())
+            for guid, taken in list(self.session_geo_contexts.items()):
+                fields = {key: value for key, value in changes.items() if key in taken}
+                context = self.server._objects.get(guid)
+                if not fields or context is None or context.disposed:
+                    continue
+                try:
+                    context.op_set_session_geo(fields)
+                except Exception as error:      # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
+                    if not _target_is_gone(error):
+                        failure = failure or error
+        if failure is not None:
+            raise failure
 
     def _initialize(self, client: RemoteClient) -> Dict:
         """The announce a launched server makes to a client, to it alone and
@@ -611,6 +732,10 @@ class RemoteEndpoint:
             self._closed = True
         if self.probe is not None:
             self.probe.stop()
+        with self._lock:
+            clients = list(self.clients)
+        for client in clients:
+            client.turns.end()      # a worker waiting for a turn of a connection the server is closing goes on to its end
         loop, stop = self._loop, self._stop
         if loop is not None and stop is not None:
             try:
@@ -890,12 +1015,16 @@ def launch_server(host: str = DEFAULT_HOST, port: int = 0, *,
             version = browser.initializer.get("version", "")
         assert_wire_version(_Reported)
 
-        defaults = _context_defaults(session, downloads)
-        defaults.update(context_options or {})
+        def session_defaults() -> Dict:
+            made = _context_defaults(session, downloads)
+            made.update(context_options or {})
+            return made
+
         endpoint = RemoteEndpoint(
             server, browser_type, browser, host=host, port=port, path=path,
-            context_defaults=defaults,
-            context_options_override=context_options_override)
+            context_defaults=session_defaults(),
+            context_options_override=context_options_override,
+            session=session, rebuild_defaults=session_defaults, owner_options=context_options)
         endpoint.start()
     except BaseException:
         if endpoint is not None:

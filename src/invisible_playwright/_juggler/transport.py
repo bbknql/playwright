@@ -36,10 +36,17 @@ slowdown. So `send()` only enqueues; a small pool of worker threads runs the
 operations and posts every reply back with `loop.call_soon_threadsafe`, which is
 the only way to touch the loop from another thread.
 
-⛔ **AND ORDERING IS NOT GUARANTEED, WHICH IS CORRECT.** Replies are matched by
-`id`, never by arrival order, so a slow `goto` cannot hold up a `title()` on
-another page. What must stay ordered is `__create__` before any message that
-names the guid it creates, and that is the dispatcher's job, not the pool's.
+⛔ **ORDER IS KEPT ONLY WHERE THE CLIENT DOES NOT WAIT FOR IT.** Replies are
+matched by `id`, never by arrival order, so a slow `goto` cannot hold up a
+`title()` on another page, and a message the client waits for is not held by
+the ones before it. What must stay ordered is `__create__` before any message
+that names the guid it creates, and that is the dispatcher's job, not the
+pool's. And a message the client sends with NO REPLY (`NO_REPLY_METHODS`:
+`updateSubscription` first of all) is applied, up to its handler's return, before
+the next message of the same connection starts: the client does not wait for
+it, so the next one follows at once (the click after the subscription of
+`fileChooser`), and on a pool the click could reach the engine first, before the
+interception was armed (the native dialog would open). That is `Turns`, one per connection, below.
 """
 from __future__ import annotations
 
@@ -56,7 +63,7 @@ from invisible_playwright._pw._impl._helper import parse_error
 from invisible_playwright._pw._impl._transport import Transport
 
 from . import wire
-from .dispatcher import Deferred
+from .dispatcher import NO_REPLY_METHODS, Deferred
 
 
 def _error_payload(failure: BaseException) -> Dict[str, str]:
@@ -89,6 +96,76 @@ def _translate_exception(failure: BaseException) -> BaseException:
     return parse_error(_error_payload(failure))
 
 
+class _Ticket:
+    """What `Turns.admit` hands to the worker of a message: the turn to wait for before the handler, and the turn of its own to close after it."""
+
+    __slots__ = ("before", "own")
+
+    def __init__(self, before: Optional[threading.Event], own: Optional[threading.Event]) -> None:
+        self.before = before
+        self.own = own
+
+
+class Turns:
+    """The order of ONE connection's messages where the client does not wait for the reply. One instance per connection.
+
+    ⛔ A MESSAGE WITH NO REPLY HOLDS BACK THE ONES AFTER IT, UP TO ITS HANDLER'S RETURN, AND NOTHING ELSE. The client sends
+    `updateSubscription` (it arms the engine for `fileChooser`) with no reply, and the click follows at once; the workers took the two
+    in no order, so the click could reach the engine before the subscription, with the interception not yet armed. `admit` is called by the thread
+    that reads the connection's messages, IN THE CLIENT'S ORDER: a message whose method is in `NO_REPLY_METHODS` gets a turn of its own,
+    which becomes the last turn of the connection, and every message (with a reply or without) carries the last turn that was open when
+    it was admitted. A worker `wait`s for that turn before the handler, and closes its own (`done`) after the handler, in a `finally`.
+    A message that waits for its reply opens no turn, so a long `goto` or `click` holds nobody.
+
+    ⛔ NO DEADLOCK: a message waits only for a turn opened before it, by a message the queue (first in, first out) already gave to a worker,
+    and a handler of a message with no reply waits for nothing that comes after it. The first unfinished message of the chain
+    waits for no one, so the chain always moves; `end` closes every turn (and the ones admitted after it are born closed), so a connection
+    that ends does not leave a worker waiting."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._last: Optional[threading.Event] = None
+        self._open: set = set()
+        self._ended = False
+
+    def admit(self, message: Dict) -> _Ticket:
+        """Called in the order of the client's messages. The ticket carries the last open turn and, for a message with no reply, a turn of its own."""
+        method = message.get("method") if isinstance(message, dict) else None
+        with self._lock:
+            before = self._last if self._last is not None and not self._last.is_set() else None
+            own = None
+            if method in NO_REPLY_METHODS:
+                own = threading.Event()
+                if self._ended:
+                    own.set()
+                else:
+                    self._open.add(own)
+                self._last = own
+            return _Ticket(before, own)
+
+    def wait(self, ticket: _Ticket, message: Dict) -> None:
+        """Before the handler: until the last turn open at the admission of `message` is closed. With no bound of its own: that turn is
+        closed by the `finally` of the message that owns it, or by `end`."""
+        if ticket.before is not None:
+            ticket.before.wait()
+
+    def done(self, ticket: _Ticket) -> None:
+        """After the handler (and in its `finally`): closes the turn of the message, if it has one."""
+        own = ticket.own
+        if own is not None:
+            with self._lock:
+                self._open.discard(own)
+            own.set()
+
+    def end(self) -> None:
+        """The connection is over: every turn is closed, and the ones admitted from now on are born closed."""
+        with self._lock:
+            self._ended = True
+            turns, self._open = list(self._open), set()
+        for turn in turns:
+            turn.set()
+
+
 class InProcessTransport(Transport):
     """A `Transport` whose other end is a Python object, not a subprocess."""
 
@@ -101,6 +178,8 @@ class InProcessTransport(Transport):
         super().__init__(loop)
         self._server = server
         self._queue: queue.Queue = queue.Queue()
+        #: The order of the messages the client sends with no reply (see `Turns`).
+        self._turns = Turns()
         self._stopped = threading.Event()
         self._stopped_future: asyncio.Future = loop.create_future()
         self._threads: list = []
@@ -149,6 +228,8 @@ class InProcessTransport(Transport):
         if self._stopped.is_set():
             return
         self._stopped.set()
+        # No worker may wait for a turn once the transport is stopping.
+        self._turns.end()
         # One sentinel per worker: a thread blocked on `get()` does not notice
         # a flag.
         for _ in self._threads:
@@ -208,8 +289,11 @@ class InProcessTransport(Transport):
 
     def send(self, message: Dict) -> None:
         """⛔ ENQUEUE ONLY. Running the operation here would run it on the
-        event loop, and every Juggler operation blocks."""
-        self._queue.put(message)
+        event loop, and every Juggler operation blocks.
+
+        ⛔ THE TURN IS TAKEN HERE, not by the worker: `send` is called on the loop in the order of the client's messages, which a pool of
+        workers cannot give back (see `Turns`)."""
+        self._queue.put((message, self._turns.admit(message)))
 
     # ── the worker side ─────────────────────────────────────────────────────
     def _work(self) -> None:
@@ -217,18 +301,22 @@ class InProcessTransport(Transport):
             item = self._queue.get()
             if item is None:
                 return
-            message = item
+            message, ticket = item
             try:
-                result = self._server.handle(message)
-            except Exception as failure:
-                self.reply_error(message.get("id"), failure)
-            else:
-                if isinstance(result, Deferred):
-                    # ⛔ THE ANSWER COMES LATER: this worker goes back to the queue at once, and the reply is posted from the thread that
-                    # works it out, the same way (`reply`/`reply_error` hand it to the loop with `call_soon_threadsafe`).
-                    result.begin(self._reply_later(message.get("id")))
+                self._turns.wait(ticket, message)
+                try:
+                    result = self._server.handle(message)
+                except Exception as failure:
+                    self.reply_error(message.get("id"), failure)
                 else:
-                    self.reply(message.get("id"), result)
+                    if isinstance(result, Deferred):
+                        # ⛔ THE ANSWER COMES LATER: this worker goes back to the queue at once, and the reply is posted from the thread that
+                        # works it out, the same way (`reply`/`reply_error` hand it to the loop with `call_soon_threadsafe`).
+                        result.begin(self._reply_later(message.get("id")))
+                    else:
+                        self.reply(message.get("id"), result)
+            finally:
+                self._turns.done(ticket)
 
     def _reply_later(self, msg_id: Optional[int]) -> Any:
         def done(result: Any, failure: Optional[BaseException]) -> None:

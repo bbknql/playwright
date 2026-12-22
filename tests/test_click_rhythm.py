@@ -13,9 +13,11 @@ duration is a press no hand made.
 from __future__ import annotations
 
 import statistics
+import time
 
 import pytest
 
+from invisible_core.juggler import _stroke
 from invisible_core.juggler._behaviour import PageActs, PointerPersona, plan_click
 from invisible_core.juggler.actions import Actions
 
@@ -23,11 +25,33 @@ from invisible_core.juggler.actions import Actions
 class _Conn:
     def __init__(self):
         self.sent: list = []
+        #: For every command: the instant it carries (`at`, in ms from the start of its stroke) and the second it was written at, on
+        #: the clock of the `slept` fixture (which replaces `time.monotonic` for everything).
+        self.stamped: list = []
 
     def send(self, method, params=None, **kw):
         p = params or {}
         self.sent.append((p.get("type"), p.get("clickCount")))
+        self.stamped.append((p.get("at"), time.monotonic()))
         return {}
+
+
+def _planned_intervals_ms(a, t0):
+    """The planned interval between each pair of consecutive commands of a gesture, in ms: the `at` the commands carry.
+
+    The engine holds a command for its `at`, so the page sees the intervals the plan gave, whenever the client wrote the commands
+    (a client that sleeps measures nothing of them). Each command is written at `max(0, at - EARLY_MS)` of the gesture, which is also
+    asserted here; EARLY_MS is the installed core's, and a core that writes AT the instant has none. The commands are taken."""
+    early_ms = getattr(_stroke, "EARLY_MS", 0.0)
+    stamped, a.c.stamped = a.c.stamped, []
+    for at, wrote in stamped:
+        assert at is not None, "a command went out without the instant of the plan"
+        expected_s = max(0.0, at - early_ms) / 1000.0
+        assert (wrote - t0) == pytest.approx(expected_s, abs=1e-9), (
+            "a command planned at %.1f ms was written at %.3f ms of the gesture, not at %.3f ms"
+            % (at, (wrote - t0) * 1000.0, expected_s * 1000.0))
+    ats = [at for at, _ in stamped]
+    return [later - sooner for sooner, later in zip(ats, ats[1:])]
 
 
 @pytest.fixture()
@@ -71,15 +95,20 @@ def _actions(seed=42):
 def test_without_a_persona_a_click_still_has_no_duration(slept):
     """Turning humanising off keeps meaning what it meant."""
     a = _actions(seed=None)
+    t0 = time.monotonic()
     a._click_at_point((10.0, 10.0))
     assert slept == []
+    # and the plan has none either: the release is planned at the instant of the press
+    assert _planned_intervals_ms(a, t0) == [0.0]
 
 
 def test_a_click_is_held_for_as_long_as_a_finger_holds_it(slept):
     a = _actions()
+    t0 = time.monotonic()
     a._click_at_point((10.0, 10.0))
-    assert len(slept) == 1, "a click waited %d times" % len(slept)
-    held_ms = slept[0] * 1000.0
+    intervals = _planned_intervals_ms(a, t0)
+    assert len(intervals) == 1, "a click planned %d intervals" % len(intervals)
+    held_ms = intervals[0]
     assert 20.0 < held_ms < 400.0, "held for %.1f ms" % held_ms
 
 
@@ -88,11 +117,15 @@ def test_a_double_click_has_an_interval_between_its_two_presses(slept):
     `_click_plan`: the two presses go out together again and the page receives a
     `dblclick` with an interval no system would accept."""
     a = _actions()
+    t0 = time.monotonic()
     a._click_at_point((10.0, 10.0), clicks=2)
     # dwell, gap, dwell - and no trailing pause, because the wait after a click
-    # belongs to whatever happens next
-    assert len(slept) == 3, "a double click waited %d times" % len(slept)
-    gap_ms = slept[1] * 1000.0
+    # belongs to whatever happens next. The four commands carry their instants,
+    # and the interval between the two presses is the one between the release of
+    # the first and the press of the second.
+    intervals = _planned_intervals_ms(a, t0)
+    assert len(intervals) == 3, "a double click planned %d intervals" % len(intervals)
+    gap_ms = intervals[1]
     assert 30.0 < gap_ms < 600.0, "the two presses were %.1f ms apart" % gap_ms
 
 
@@ -100,19 +133,21 @@ def test_the_delay_a_caller_passes_is_MILLISECONDS(slept):
     """Playwright documents `delay` as the wait between mousedown and mouseup.
     It used to be dropped here with `button` and `modifiers`."""
     a = _actions()
+    t0 = time.monotonic()
     a._click_at_point((10.0, 10.0), delay_ms=150.0)
-    assert slept == pytest.approx([0.150])
+    assert _planned_intervals_ms(a, t0) == pytest.approx([150.0])
 
 
 def test_two_clicks_in_a_session_are_not_the_same_length(slept):
     """One stream per Actions. Two identical durations in a row is a signature
     of its own."""
     a = _actions()
+    t0 = time.monotonic()
     a._click_at_point((10.0, 10.0))
-    first = list(slept)
-    slept.clear()
+    first = _planned_intervals_ms(a, t0)
+    t0 = time.monotonic()
     a._click_at_point((10.0, 10.0))
-    assert first != slept
+    assert first != _planned_intervals_ms(a, t0)
 
 
 def test_the_events_still_come_out_right(slept):

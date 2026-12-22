@@ -8,7 +8,8 @@ real composition of a session and with every way out of the process closed:
 * a session composed with the declared exit asks the core's measurement once, gets the zone and the language of the lab database, and opens no
   connection and resolves no name (the socket and the resolver raise, and ``requests`` is not called);
 * the same with a zone named by the caller: the question is still asked, and still answered here;
-* a question behind a proxy is not answered here: it goes to what answered it before (the gateways of the tests answer it themselves);
+* a question behind a proxy is not answered here: it is the real request, THROUGH the proxy (a proxy of the tests that declared its exit carries it to the echo of the lab,
+  ``tests/_lab_echo.py``, from a source address of its own, and the echo answers the exit it declared);
 * the test that must prove the measurement itself gets the real function against an echo service on loopback, and the services of the core are not asked;
 * the conftest holds the declaration for the whole session, and a module-scoped browser is launched after it.
 """
@@ -21,6 +22,7 @@ from pathlib import Path
 import pytest
 
 import _lab_egress
+from _ipv6_documentation import V6_EXIT
 
 pytestmark = pytest.mark.unit
 
@@ -182,7 +184,7 @@ def test_the_conftest_declares_the_exit_for_the_whole_session_and_before_any_mod
 # ---------------------------------------------------------------------------------------------------------------------------------------
 #  The question WITH a proxy. The product asks it HTTPS (api.ipify.org:443 THROUGH the proxy), which no gateway of the tests can answer as the
 #  service; a proxy of the tests that forwards for real carried it to the internet and the launch was told the address of the machine that runs
-#  the test (a GitHub runner whose NAT changed in the middle of a session: ProxyEgressDrifted: the address seen at launch and the one seen later differed). A proxy that forwards
+#  the test (a GitHub runner whose NAT changed in the middle of a session: a drift of the exit: the address seen at launch and the one seen later differed). A proxy that forwards
 #  for real DECLARES its exit and the lab answers with it; the proxies of the tests are the only roads out of the test process in these tests, so
 #  a question that reached one of them without being declared is refused there and fails the test.
 # ---------------------------------------------------------------------------------------------------------------------------------------
@@ -236,9 +238,12 @@ FORWARDING_PROXIES = [
 ]
 
 
-def _proxies_of(endpoint):
-    """The ``proxies`` mapping the core hands ``requests`` for a proxy (``_geo._proxies_for``): the same URL for both schemes, credentials in it."""
+def _proxies_of(endpoint, scheme=None):
+    """The ``proxies`` mapping the core hands ``requests`` for a proxy (``_geo._proxies_for``): the same URL for both schemes, credentials in it. ``scheme`` replaces the
+    one of the endpoint (``socks5h`` is what the core uses for a destination that is a name: the proxy resolves it, this process does not)."""
     server = endpoint["server"]
+    if scheme is not None:
+        server = scheme + "://" + server.split("://", 1)[1]
     if endpoint.get("username"):
         scheme, rest = server.split("://", 1)
         server = "%s://%s:%s@%s" % (scheme, endpoint["username"], endpoint["password"], rest)
@@ -254,35 +259,46 @@ def _stun_of(proxy):
     return _udp_exit.stun_servers(measure_servers(proxy) if hasattr(proxy, "measure_servers") else None)
 
 
-@pytest.mark.parametrize("make", FORWARDING_PROXIES)
-def test_the_question_behind_a_proxy_that_forwards_never_reaches_the_internet(make, what_would_leave):
-    """THE RED OF THE RUNNER: the lab declares the exit of a launch behind a proxy of the tests with ``DeclaredExit`` over the REAL echo seam. Until
-    the proxy declared its exit, the proxied question went to the real function and from it through the proxy to the echo services of the internet."""
+ECHO_CARRIERS = [pytest.param(_socks5_tcp_only, id="Socks5TcpOnly"), pytest.param(_socks5_with_credentials, id="Socks5AuthRecorder"),
+                 pytest.param(_gateway_that_forwards, id="Gateway")]
+
+
+@pytest.mark.parametrize("make", ECHO_CARRIERS)
+def test_the_question_behind_a_proxy_that_declared_its_exit_reaches_the_echo_of_the_lab_from_the_source_of_the_proxy(make, what_would_leave, monkeypatch):
+    """The question goes THROUGH the proxy, the real request (``DeclaredExit`` hands it to the real function), to the one echo of the lab, over TLS verified against the CA of the
+    lab; the echo reads the source of the connection (the address the proxy bound before it connected) and answers the exit the proxy declared. Nothing leaves the machine."""
+    import _lab_echo
+    import _socks_servers
     from invisible_core import _geo
 
     proxy, endpoint, exit_ip = make()
     try:
+        _lab_echo.trust_the_echo(monkeypatch)
         declared = _lab_egress.DeclaredExit(_geo._http_get)
-        try:
-            answer = declared(_direct_url(), _proxies_of(endpoint), timeout=3).text
-        except Exception as error:      # the closed internet makes the real function fail: what it SENT is the verdict
-            answer = error
+        answer = declared(_direct_url(), _proxies_of(endpoint, "socks5h"), timeout=3).text
+        source = _socks_servers.echo_source_of(proxy.server)
+        arrived = _lab_echo.current().requests_from(source)
     finally:
         proxy.close()
     assert what_would_leave == [], "the question of the exit was carried to the internet through %s: %s" % (endpoint["server"], what_would_leave)
-    assert answer == exit_ip, "the proxy declares its exit and the lab answers it: %r" % (answer,)
+    assert answer == exit_ip, "the echo answers the exit the proxy declared: %r" % (answer,)
+    assert source is not None and source.startswith("127.0.0.") and arrived, "the echo saw no request from the source of the proxy (%r): %r" % (source, arrived)
+    assert [(r.host, r.tls) for r in arrived] == [(_geo._NAME_ECHOES["v4"][0].split("://", 1)[1], True)], arrived
 
 
 @pytest.mark.parametrize("make", FORWARDING_PROXIES)
 def test_a_forwarding_proxy_refuses_the_question_it_was_not_declared_for_and_the_test_fails(make, what_would_leave):
-    """The backstop: the REAL measurement, not behind ``DeclaredExit`` (a test that replaced the question, a launch that does not go through it).
+    """The backstop: the REAL measurement through a proxy that declared no exit (it forgot, or a test took the declaration away).
     The proxy refuses to forward the question, names it, and ``nobody_asked_the_world`` (which the autouse fixture of the conftest reads after every
     test) hands it over once. The measurement does not raise for it: no address is seen, and the error says why."""
+    from urllib.parse import urlsplit
+
     import _socks_servers
     from invisible_core import _geo
 
     _socks_servers.nobody_asked_the_world()
     proxy, endpoint, _exit = make()
+    _socks_servers.forget_exit(proxy.server)         # a proxy that forgot to declare its exit (or a test that took the declaration away)
     try:
         measured = _geo.measure_exit(endpoint, _stun_of(proxy), timeout=3, budget=6)
     finally:
@@ -290,7 +306,12 @@ def test_a_forwarding_proxy_refuses_the_question_it_was_not_declared_for_and_the
     asked = _socks_servers.nobody_asked_the_world()
     assert measured.seen is None and measured.seen_error is not None, "a proxy that refuses the question gives no address: %r" % (measured,)
     assert what_would_leave == [], "a proxy of the tests forwarded the question of the exit: %s" % what_would_leave
-    assert asked and all(endpoint["server"].split("://", 1)[1] in line and ":443" in line for line in asked), asked
+    # The core asks a proxy every form of destination, each on port 443 and on its twin on port 80 (``_geo._probe_the_road``): the destinations it asks are
+    # the echoes of both tables, read from the core.
+    urls = [url for table in (_geo._LITERAL_ECHOES, _geo._NAME_ECHOES) for group in table.values() for url in group]
+    destinations = {"%s:%d" % (urlsplit(url).hostname, port) for url in urls for port in (443, 80)}
+    assert asked and all(endpoint["server"].split("://", 1)[1] in line and line.split(" was asked ", 1)[1].split(": the question", 1)[0] in destinations
+                         for line in asked), asked
     assert _socks_servers.nobody_asked_the_world() == [], "the questions are handed over once"
 
 
@@ -309,7 +330,10 @@ def test_a_proxy_that_refuses_the_world_keeps_its_question_for_what_answered_it_
         assert _lab_egress.DeclaredExit(before)(_direct_url(), {"https": gateway.server}).text == "203.0.113.9" and asked == [gateway.server]
 
 
-def test_a_declared_exit_is_answered_without_asking_anyone_and_is_forgotten_with_the_proxy():
+def test_a_declared_exit_is_a_row_of_the_nat_with_a_source_of_its_own_and_nothing_answers_for_the_proxy():
+    """``declare_exit`` writes the row (source ``127.0.0.N`` -> the exit) and answers nothing: the question behind the proxy is the real request, declared or not, whatever the
+    scheme and the credentials of the URL (they are not the identity of a proxy); ``forget_exit`` takes the row and gives the source back."""
+    import _lab_echo
     import _socks_servers
 
     asked = []
@@ -320,14 +344,23 @@ def test_a_declared_exit_is_answered_without_asking_anyone_and_is_forgotten_with
 
     exit_ = _lab_egress.DeclaredExit(before)
     url = _direct_url()
-    _socks_servers.declare_exit("socks5://127.0.0.1:61999", _socks_servers.SECOND_EXIT)
+    server = "socks5://127.0.0.1:61999"
+    _socks_servers.declare_exit(server, _socks_servers.SECOND_EXIT, V6_EXIT)
+    source = _socks_servers.echo_source_of("http://user:pw@127.0.0.1:61999")
     try:
-        assert exit_(url, {"https": "socks5://127.0.0.1:61999"}).text == _socks_servers.SECOND_EXIT
-        assert exit_(url, {"https": "http://user:pw@127.0.0.1:61999"}).text == _socks_servers.SECOND_EXIT, "the scheme and the credentials are not the identity of a proxy"
-        assert asked == [] and len(exit_.proxied_questions) == 2
+        assert source is not None and source.startswith("127.0.0.") and _lab_echo.exit_of(source) == (_socks_servers.SECOND_EXIT, V6_EXIT)
+        assert _socks_servers.declared_exit_of(server) == _socks_servers.SECOND_EXIT and _socks_servers.declared_exit6_of(server) == V6_EXIT
+        assert exit_(url, {"https": server}).text == "203.0.113.9" and exit_(url, {"https": "http://user:pw@127.0.0.1:61999"}).text == "203.0.113.9"
+        assert len(asked) == 2 and len(exit_.proxied_questions) == 2, "both went to the request itself"
+        other = _lab_echo.allocate()
+        try:
+            assert other != source, "a source belongs to one proxy at a time"
+        finally:
+            _lab_echo.release(other)
     finally:
-        _socks_servers.forget_exit("socks5://127.0.0.1:61999")
-    assert exit_(url, {"https": "socks5://127.0.0.1:61999"}).text == "203.0.113.9" and len(asked) == 1
+        _socks_servers.forget_exit(server)
+    assert _socks_servers.echo_source_of(server) is None and _lab_echo.exit_of(source) is None and _socks_servers.declared_exit_of(server) is None
+    assert exit_(url, {"https": server}).text == "203.0.113.9" and len(asked) == 3
 
 
 def test_the_services_a_proxy_refuses_are_the_services_of_the_core():
@@ -355,3 +388,80 @@ def test_the_conftest_fails_every_test_after_which_the_world_was_asked():
     guard = found.get("_no_test_asks_the_world_where_it_leaves_from")
     assert guard is not None and guard[0] == {"autouse": True}, "an autouse fixture reads the questions of the world after every test: %r" % (guard and guard[0],)
     assert "nobody_asked_the_world" in guard[1] and "pytest.fail" in guard[1], "and fails the test when there are any"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------
+#  The measurement of the core, itself, through a proxy of the tests: the question crosses the proxy, with the rules of its class.
+# ---------------------------------------------------------------------------------------------------------------------------------------
+def _measure_through(gateway, monkeypatch):
+    """``measure_exit`` of the core (no browser, no STUN server), as ``prepare_session_geo`` makes it, behind ``gateway``, trusting the CA of the echo of the lab."""
+    import _lab_echo
+    from invisible_core import _geo
+
+    _lab_echo.trust_the_echo(monkeypatch)
+    return _geo.measure_exit(gateway.proxy, (), timeout=3, budget=6)
+
+
+def test_the_measurement_behind_a_gateway_crosses_it_and_the_echo_sees_the_source_of_the_gateway(monkeypatch):
+    """RED ON THE OLD LAB: ``DeclaredExit`` answered the question of a proxy that declared its exit with no request, so the echo of the lab saw nothing and the proxy no
+    CONNECT to an echo. Now the CONNECTs of the probes (by name and by address, on 443, and their twins on 80) go through the gateway to the echo, which reads their source
+    (``127.0.0.N`` of the gateway) in the NAT table and answers the exit the gateway declared."""
+    import _lab_echo
+    import _socks_servers
+
+    with _socks_servers.tcp_only(exit_ip=_socks_servers.SECOND_EXIT) as gateway:
+        found = _measure_through(gateway, monkeypatch)
+        source = _socks_servers.echo_source_of(gateway.server)
+        arrived = _lab_echo.current().requests_from(source)
+        asked = list(gateway.connects)
+    assert arrived, "the echo of the lab saw no request from %s: the question did not cross the gateway (the gateway was asked %s)" % (source, asked)
+    assert found.v4 == _socks_servers.SECOND_EXIT and found.seen == _socks_servers.SECOND_EXIT and found.v6 is None, found
+    assert {r.answered for r in arrived if r.tls} == {_socks_servers.SECOND_EXIT} | {"fl=1\nip=%s\nts=0\n" % _socks_servers.SECOND_EXIT}
+    assert {r.host for r in arrived if r.tls} >= {"api.ipify.org", "1.1.1.1"}, "both forms of destination reached the echo: %s" % sorted({r.host for r in arrived})
+    assert not [r for r in arrived if r.host in ("api6.ipify.org", "ipv6.icanhazip.com") or ":" in r.host], (
+        "an exit with no IPv6 has no route to an echo of IPv6: %s" % [r.host for r in arrived])
+
+
+def test_the_family_of_the_answer_is_the_family_of_the_question_behind_a_dual_stack_gateway(monkeypatch):
+    import _socks_servers
+
+    with _socks_servers.coherent(exit_ip=_socks_servers.SECOND_EXIT, exit_ip6=V6_EXIT) as gateway:
+        found = _measure_through(gateway, monkeypatch)
+    assert (found.v4, found.v6) == (_socks_servers.SECOND_EXIT, V6_EXIT) and found.seen == V6_EXIT, found
+
+
+def test_a_name_the_gateway_refuses_stays_refused_and_never_reaches_the_echo(monkeypatch):
+    """The CONNECT to an echo is judged by the rules the gateway applies to any destination, here the narrowing of a subclass: what it refuses never arrives."""
+    import _lab_echo
+    import _socks_servers
+
+    refused = "ipv4.icanhazip.com"
+
+    class Narrow(_socks_servers.Gateway):
+        def _admits(self, host, port, atyp, protocol, target=None):
+            if host == refused:
+                self.guard.refuse(host, port, atyp, protocol, reason="a name this gateway does not carry")
+                return False
+            return super()._admits(host, port, atyp, protocol, target)
+
+    with Narrow(udp="refuse", tcp_exit=_socks_servers.SECOND_EXIT, udp_exit=_socks_servers.SECOND_EXIT) as gateway:
+        found = _measure_through(gateway, monkeypatch)
+        arrived = _lab_echo.current().requests_from(_socks_servers.echo_source_of(gateway.server))
+        recorded = [(host, port) for host, port in gateway.guard.refused("tcp")]
+    assert arrived and found.v4 == _socks_servers.SECOND_EXIT, found
+    assert (refused, 443) in recorded and (refused, 80) in recorded, recorded
+    assert refused not in {r.host for r in arrived}, "the echo was reached by a name the gateway refused: %s" % [r for r in arrived if r.host == refused]
+
+
+def test_a_proxy_that_declared_no_exit_has_no_route_to_the_echo(monkeypatch):
+    """A double with no row in the NAT (the DoH family, a proxy that forgot) keeps refusing the question: the echo sees nothing of it and the backstop records it."""
+    import _lab_echo
+    import _socks_servers
+
+    _socks_servers.nobody_asked_the_world()
+    with _socks_servers.tcp_only() as gateway:
+        _socks_servers.forget_exit(gateway.server)
+        before = len(_lab_echo.current().requests)
+        found = _measure_through(gateway, monkeypatch)
+        assert len(_lab_echo.current().requests) == before and found.seen is None, found
+    assert _socks_servers.nobody_asked_the_world(), "the refusal of the question is recorded for the autouse fixture"

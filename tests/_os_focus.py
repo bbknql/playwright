@@ -40,11 +40,12 @@ _ignore_x_error = _X_ERROR_HANDLER(lambda display, event: 0)
 
 
 @contextlib.contextmanager
-def a_display_of_its_own(monkeypatch) -> Iterator[str]:
-    """Linux: a private Xvfb (the number chosen by the server, ``-displayfd``), set as ``DISPLAY`` for the test and stopped at its end.
+def a_display_of_its_own(monkeypatch, screen: str = "1920x1080x24") -> Iterator[str]:
+    """Linux: a private Xvfb (the number chosen by the server, ``-displayfd``), set as ``DISPLAY`` for the test and stopped at its end. ``screen`` is the geometry of its root
+    (``WIDTHxHEIGHTxDEPTH``): a test that needs a point outside every window the engine opens (a toplevel of 1920x1127 on a 1920x1080 root covers the whole root) gives a larger one.
 
     Two headed sessions started inside it see each other and nothing else; the Xvfb of ``xvfb-run`` that the parallel workers share is never touched."""
-    process = subprocess.Popen(["Xvfb", "-displayfd", "1", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
+    process = subprocess.Popen(["Xvfb", "-displayfd", "1", "-screen", "0", screen, "-nolisten", "tcp"],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     answer = {}
     reader = threading.Thread(target=lambda: answer.setdefault("line", process.stdout.readline()), daemon=True)

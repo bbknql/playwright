@@ -177,7 +177,8 @@ def test_a_connect_to_a_public_destination_is_refused_recorded_and_never_opened(
         gateway._open_upstream = lambda target: opened.append(target) or pytest.fail("the gateway opened a connection to %s" % (target,))
         s, code = _connect(gateway.port, host, 443, atyp)
         s.close()
-        assert code == 2, "the reply to a CONNECT outside the lab is 2 (not allowed): %s" % code
+        expected = 4 if atyp == NAMED else 2
+        assert code == expected, "the reply to a CONNECT outside the lab is 2 (not allowed), and to a name the resolver of the lab does not know 4 (host unreachable): %s" % code
         assert opened == []
         assert len(gateway.guard.records) == 1
         record = gateway.guard.records[0]
@@ -337,7 +338,7 @@ def test_the_tcp_only_proxy_refuses_a_public_connect_and_carries_a_loopback_one(
         for host, atyp in ((PUBLIC_V4, V4), (NAME, NAMED), (PUBLIC_V6, V6)):
             s, code = _connect(proxy.port, host, 443, atyp)
             s.close()
-            assert code == 2, (host, code)
+            assert code == (4 if atyp == NAMED else 2), (host, code)
         assert [_fields(r) for r in proxy.guard.records] == [(V4, PUBLIC_V4, 443, "tcp"), (NAMED, NAME, 443, "tcp"), (V6, PUBLIC_V6, 443, "tcp")]
         _the_echo_is_carried(proxy.port, echo.port)
         assert len(proxy.guard.records) == 3
@@ -349,6 +350,7 @@ def test_the_tcp_only_proxy_refuses_a_public_connect_and_carries_a_loopback_one(
 def test_the_proxy_that_asks_for_the_exit_still_fails_the_test_that_asked_the_world():
     """The question of the exit keeps its own backstop (``asks_the_world``) ahead of the rule, so a proxy that forgot to declare its exit is a red with its name."""
     proxy = Socks5TcpOnly()
+    servers.forget_exit(proxy.server)
     try:
         s, code = _connect(proxy.port, "api.ipify.org", 443, NAMED)
         s.close()
@@ -421,7 +423,7 @@ def test_the_record_is_written_when_the_gateway_is_closed_under_the_evidence_fol
     gateway = coherent()
     s, code = _connect(gateway.port, NAME, 80, NAMED)
     s.close()
-    assert code == 2
+    assert code == 4        # host unreachable, as a real proxy answers for a name its resolver lacks (tests/_socks_servers.py:789, UNKNOWN_NAME_REASON); the refusal is recorded below
     gateway.close()
     gateway.close()
     files = sorted((tmp_path / "invpw-evidence").rglob("*.json"))
@@ -546,13 +548,13 @@ def test_every_refusal_says_its_reason_and_the_doh_gateway_refuses_an_address_of
         assert gateway.guard.evidence()["host_interfaces"]["interfaces"] == interfaces
     with coherent() as gateway:
         gateway._open_upstream = lambda target: pytest.fail("the gateway opened a connection to %s" % (target,))
-        for host, atyp in ((PUBLIC_V4, V4), (NAME, NAMED)):
+        for host, atyp, expected in ((PUBLIC_V4, V4, 2), (NAME, NAMED, 4)):
             s, code = _connect(gateway.port, host, 443, atyp)
             s.close()
-            assert code == 2
+            assert code == expected
         assert [(r["destination"], r["reason"]) for r in gateway.guard.records] == [
             (PUBLIC_V4, "8.8.8.8 is not loopback, not in a documentation range and not one of the 2 addresses of this host's interfaces read when the gateway was made"),
-            (NAME, "a name that is not localhost: a gateway of the tests resolves no name, the question would leave the machine")]
+            (NAME, "a name the resolver of the lab does not know")]
         assert is_lab_destination("10.1.0.52")
         written = gateway.guard.evidence()
         assert written["host_interfaces"]["interfaces"] == interfaces and [r["reason"] for r in written["refused"]] == [
@@ -612,3 +614,159 @@ def test_a_witness_that_cannot_read_the_interfaces_again_keeps_the_arrival_and_r
             witness.heard()
         with pytest.raises(_witness.HostInterfacesUnreadable):
             witness.heard_foreign()
+
+
+# -- a name is resolved as a real proxy resolves it: with the one table of the lab ------------------------------------------
+ZONE_OF_THE_LAB = {"page-a.test": "127.0.0.1", "outside.test": PUBLIC_V4}
+
+
+def _zone(name):
+    """The resolver of these tests: what ``FakeDoh.address_of`` is for a gateway of the e2e files, a table of names and nothing else."""
+    return ZONE_OF_THE_LAB.get(name.lower())
+
+
+def test_a_name_of_the_zone_is_carried_as_its_address_and_one_that_maps_outside_the_lab_is_refused():
+    echo = _Echo()
+    try:
+        with servers.Gateway(udp="refuse", tcp_exit=servers.EXIT, udp_exit=servers.EXIT, resolver=_zone) as gateway:
+            s, code = _connect(gateway.port, "page-a.test", echo.port, NAMED)
+            try:
+                assert code == 0, "a name the zone maps to a lab address is carried: reply %s" % code
+                s.sendall(b"ping")
+                assert s.recv(4) == b"ping"
+            finally:
+                s.close()
+            assert gateway.guard.records == [] and ("page-a.test", echo.port) in gateway.connects, "connects keeps the name as it was received"
+            gateway._open_upstream = lambda target: pytest.fail("the gateway opened a connection to %s" % (target,))
+            s, code = _connect(gateway.port, "outside.test", 443, NAMED)
+            s.close()
+            assert code == 2, "a name that maps outside the lab is not allowed, as its address is not: %s" % code
+            [record] = gateway.guard.records
+            assert _fields(record) == (NAMED, "outside.test", 443, "tcp") and PUBLIC_V4 in record["reason"], record
+            s, code = _connect(gateway.port, "unknown.test", 443, NAMED)
+            s.close()
+            assert code == 4 and gateway.guard.refused("tcp") == [("outside.test", 443), ("unknown.test", 443)]
+    finally:
+        echo.close()
+
+
+def test_the_tcp_only_proxy_carries_a_name_of_the_zone_as_its_address():
+    echo = _Echo()
+    proxy = Socks5TcpOnly(resolver=_zone)
+    try:
+        s, code = _connect(proxy.port, "page-a.test", echo.port, NAMED)
+        try:
+            assert code == 0
+            s.sendall(b"ping")
+            assert s.recv(4) == b"ping"
+        finally:
+            s.close()
+        s, code = _connect(proxy.port, "outside.test", 443, NAMED)
+        s.close()
+        assert code == 2
+        s, code = _connect(proxy.port, "unknown.test", 443, NAMED)
+        s.close()
+        assert code == 4
+        assert [(r["destination"], r["reason"] == "a name the resolver of the lab does not know") for r in proxy.guard.records] == [
+            ("outside.test", False), ("unknown.test", True)]
+    finally:
+        proxy.close()
+        echo.close()
+
+
+def test_a_datagram_to_a_name_of_the_zone_is_sent_to_its_address_and_one_to_an_unknown_name_is_dropped_and_recorded():
+    from _waits import wait_until
+
+    server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    server.bind(("127.0.0.1", 0))
+    server.settimeout(10)
+    client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    client.bind(("127.0.0.1", 0))
+    with servers.Gateway(udp="relay", tcp_exit=servers.EXIT, udp_exit=servers.EXIT, resolver=_zone) as gateway:
+        control, relay = _associate(gateway)
+        try:
+            client.sendto(_datagram("unknown.test", 443, NAMED, b"quic"), relay)
+            client.sendto(_datagram("page-a.test", server.getsockname()[1], NAMED, b"lab"), relay)
+            data, _peer = server.recvfrom(4096)
+            assert data == b"lab", "a datagram to a name of the zone reaches the address of the name"
+            wait_until(lambda: gateway.guard.records, 30, lambda: time.sleep(0.01))
+            assert gateway.guard.refused("udp") == [("unknown.test", 443)] and gateway.guard.refused("tcp") == []
+        finally:
+            control.close()
+            client.close()
+            server.close()
+
+
+# -- the question of the exit: carried to the echo of the lab, by every proxy that declared an exit ---------------------------------------
+def _echo_host_of_ipv4():
+    """The name of the first echo of IPv4 the installed core asks (the table by name) that is not the one a gateway answers itself on port 80 (``whoami_names``)."""
+    from urllib.parse import urlsplit
+
+    from _lab_egress import echo_tables
+
+    hosts = [urlsplit(url).hostname for url in echo_tables()[0]["v4"]]
+    return next(host for host in hosts if host not in servers.Gateway.whoami_names)
+
+
+def _what_the_echo_answers_through(port: int, credentials=None) -> str:
+    """CONNECT to the plain twin of the echo (port 80) through the proxy at ``port`` and ask it who is asking: the text the echo answers."""
+    host = _echo_host_of_ipv4()
+    s, code = _connect(port, host, 80, NAMED, credentials)
+    try:
+        assert code == 0, "the CONNECT to the echo of the lab (%s:80) was refused (reply %s)" % (host, code)
+        s.sendall(b"GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" % host.encode())
+        data = b""
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+    finally:
+        s.close()
+    assert data.startswith(b"HTTP/1.1 200"), data
+    return data.partition(b"\r\n\r\n")[2].decode()
+
+
+def test_the_socks5_server_with_authentication_carries_the_question_of_the_exit_to_the_echo_of_the_lab_from_its_own_source():
+    """The proxy of ``test_proxy_socks_auth_e2e.py`` declares its exit and carries the CONNECT to an echo of the core, as ``Socks5TcpOnly`` does: the echo reads the source
+    address of the proxy in the NAT of the lab and answers the exit it declared; a destination of the internet is still refused beside it. Without a declared exit it
+    refuses the question (the backstop), whatever it declared before."""
+    import _lab_echo
+    from test_proxy_socks_auth_e2e import _PASS, _USER, _Socks5AuthRecorder
+
+    proxy = _Socks5AuthRecorder()
+    try:
+        answered = _what_the_echo_answers_through(proxy.port, (_USER, _PASS))
+        source = servers.echo_source_of(proxy.server)
+        assert servers.declared_exit_of(proxy.server) in answered, answered
+        assert [r.host for r in _lab_echo.current().requests_from(source)] == [_echo_host_of_ipv4()]
+        s, code = _connect(proxy.port, PUBLIC_V4, 443, V4, (_USER, _PASS))
+        s.close()
+        assert code == 2 and [_fields(r) for r in proxy.guard.records] == [(V4, PUBLIC_V4, 443, "tcp")]
+        servers.forget_exit(proxy.server)
+        servers.nobody_asked_the_world()
+        s, code = _connect(proxy.port, _echo_host_of_ipv4(), 80, NAMED, (_USER, _PASS))
+        s.close()
+        assert code == 2 and len(servers.nobody_asked_the_world()) == 1, "no exit declared: the question is the backstop's"
+    finally:
+        proxy.close()
+
+
+def test_the_gateway_of_the_ipv6_literal_test_carries_the_question_of_the_exit_to_the_echo_and_nothing_else_it_does_not_map():
+    """The gateway that narrows its rule to the listener it maps to still admits the CONNECT to an echo of the core (the lab's, not the page's): the record says so."""
+    from test_ipv6_literal_connect_e2e import DOCUMENTATION, _GatewayToALocalListener, _Listener
+
+    with _Listener() as listener:
+        gateway = _GatewayToALocalListener({(DOCUMENTATION, 80): ("127.0.0.1", listener.port)})
+        try:
+            assert servers.declared_exit_of(gateway.server) in _what_the_echo_answers_through(gateway.port)
+            s, code = _connect(gateway.port, PUBLIC_V4, 443, V4)
+            s.close()
+            assert code == 2
+            s, code = _connect(gateway.port, "127.0.0.1", listener.port ^ 1, V4)
+            s.close()
+            assert code == 2
+            assert [r["outcome"] for r in gateway.records] == ["carried to the echo of the lab", "refused", "refused"]
+            assert gateway.refused == [(PUBLIC_V4, 443), ("127.0.0.1", listener.port ^ 1)]
+        finally:
+            gateway.close()

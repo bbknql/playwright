@@ -23,9 +23,7 @@ and reads the list when that fetch has ended, once: its own lookup has ended by 
 
 The control. In every retail round the FakeDoh must have been asked at least A and HTTPS for each of the three names, else ``BrokenControl``, and nothing is said about ours.
 
-The verdict. Round by round, on ours, for every kind of proxy: the types asked for each name are the types retail asked (all the rounds of retail together), less AAAA. Known difference, closes in 75: ours asks for IPv4 only when the exit has no IPv6 (issue #651), so it does not ask AAAA where retail does.
-stock-test: tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py::test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy
-This test is that comparison: when ours asks AAAA the difference is closed and the round is RED with a message that says so (its declaration is taken out of this test). Any other type missing, a name for which nothing was asked, or a type more than retail, is RED.
+The verdict. Round by round, on ours, for every kind of proxy: the types asked for each name are exactly the types retail asked (all the rounds of retail together: the address, the IPv6 address and the HTTPS record). A type missing (AAAA included), a name for which nothing was asked, or a type more than retail, is RED.
 A visit of the lab that fails, or a connectivity check that never reaches the FakeDoh, is a failure of the lab (``LAB FAILURE``), never a finding. ``<link rel=preconnect>`` is not judged here.
 """
 from __future__ import annotations
@@ -36,11 +34,8 @@ from typing import Any, Dict, Iterable, List, Optional, Set
 
 import pytest
 
-from invisible_core import SessionGeo, decide_session_locale
 from _stock_twin import BrokenControl
-from invisible_playwright import InvisiblePlaywright
 
-import _lab_egress
 import _proxy_lab as pl
 from _doh_servers import CONNECTIVITY_CHECK_NAME, QTYPE_A, QTYPE_AAAA, QTYPE_HTTPS
 from _proxy_lab import KINDS, Lab, ours_page, retail_page, visit
@@ -55,7 +50,6 @@ QUESTIONS_DEADLINE_S = 30
 #: The three links of a page, in the order they are written and read.
 LINKS = ("http link", "https link", "dns-prefetch link")
 TYPE_NAMES = {QTYPE_A: "A", QTYPE_AAAA: "AAAA", QTYPE_HTTPS: "HTTPS"}
-GEO = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
 
 
 @pytest.fixture(scope="module")
@@ -71,14 +65,6 @@ def lab(tmp_path_factory):
 def trust_model(lab):
     """The files of a profile that trusts the CA of the lab (``Lab.trust_model``, made once by the retail browser) and copied into the profile of every launch of ours."""
     return lab.trust_model()
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    """No egress lookup on the internet and no egress drift check through the proxy: this test is about the browser's questions, so the exit is declared."""
-    monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: GEO)
-    monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
-    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(GEO.exit.v4))
 
 
 # ---------------------------------------------------------------------------------------------------------- the judgement
@@ -99,19 +85,16 @@ def _why_control(retail_asked: Dict[str, Iterable[str]]) -> List[str]:
 
 
 def _why(kind: str, retail_asked: Dict[str, Iterable[str]], ours_asked: Dict[str, Iterable[str]]) -> List[str]:
-    """Why a round of ours behind a ``kind`` proxy is red: for each link, what retail was asked (all its rounds together) less AAAA must have been asked of ours, and nothing that retail was not asked. A
-    link for which nothing was asked says so (a core that leaves the prefetch off behind a proxy); AAAA asked where retail asks it says the difference of issue #651 is closed."""
+    """Why a round of ours behind a ``kind`` proxy is red: for each link, exactly what retail was asked (all its rounds together) must have been asked of ours, no type missing and none more. A link for which
+    nothing was asked says so (a core that leaves the prefetch off behind a proxy)."""
     why = []
     for link in LINKS:
         theirs, mine = set(retail_asked.get(link, ())), set(ours_asked.get(link, ()))
         if not mine:
             why.append("nothing was asked for the %s behind the %s proxy, retail was asked %s" % (link, kind, sorted(theirs)))
             continue
-        closed = sorted(q for q in mine & theirs if _type_of(q) == "AAAA")
-        missing = sorted(q for q in theirs - mine if _type_of(q) != "AAAA")
+        missing = sorted(theirs - mine)
         more = sorted(mine - theirs)
-        if closed:
-            why.append("the %s: ours asks %s behind the %s proxy where retail does, so the difference of issue #651 (ours asks for IPv4 only when the exit has no IPv6) is closed and its declaration must be taken out of this test" % (link, closed, kind))
         if missing:
             why.append("the %s: ours was not asked %s behind the %s proxy, retail was asked them" % (link, missing, kind))
         if more:
@@ -185,10 +168,10 @@ def retail_rounds(lab):
 # ============================================================================================================ tests
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy(kind, lab, retail_rounds, trust_model, tmp_path):
-    """Behind a ``kind`` proxy, the FakeDoh is asked for the three links of a page the types retail asks for them, less AAAA (the module docstring says what a site reads).
+    """Behind a ``kind`` proxy, the FakeDoh is asked for the three links of a page the types retail asks for them (the module docstring says what a site reads).
 
-    The control first (``BrokenControl`` otherwise): in every retail round the FakeDoh was asked at least A and HTTPS for each of the three names. Then ours, round by round (``_why``): the types of retail less AAAA, nothing more; AAAA
-    asked means the difference of issue #651 is closed and the round is red. A core that leaves the prefetch off behind a proxy is asked nothing for the links, and every round is red."""
+    The control first (``BrokenControl`` otherwise): in every retail round the FakeDoh was asked at least A and HTTPS for each of the three names. Then ours, round by round (``_why``): exactly the types of retail, none missing
+    (AAAA included) and none more. A core that leaves the prefetch off behind a proxy is asked nothing for the links, and every round is red."""
     broken = ["round %d: %s" % (n + 1, " and ".join(_why_control(r["asked"]))) for n, r in enumerate(retail_rounds) if _why_control(r["asked"])]
     if broken:
         raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly, was not asked the address and the HTTPS record of each link of the page: %s\n  %s"
@@ -201,5 +184,5 @@ def test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy(kind, lab,
     report = "\n  " + "\n  ".join([_round_line("retail", n, r, []) for n, r in enumerate(retail_rounds)] + [_round_line(kind, n, r, w) for n, (r, w) in enumerate(zip(ours, whys))])
     print("the questions asked for the links of a page, every round of both arms (each judged alone):%s" % report)
     red = [n + 1 for n, w in enumerate(whys) if w]
-    assert not red, ("behind the %s proxy %d of %d rounds are red (rounds %s; retail asks the address and the HTTPS record of every link, and ours must ask what retail asks less AAAA):%s"
+    assert not red, ("behind the %s proxy %d of %d rounds are red (rounds %s; retail asks the address and the HTTPS record of every link, and ours must ask what retail asks):%s"
                      % (kind, len(red), len(ours), red, report))

@@ -10,8 +10,8 @@ The only road to anything is a gateway at 130 ms of round trip (every step of it
 chunk of a tunnel): the TURN server is at an unroutable documentation address that only the gateway maps to it; the names (the
 TURN's and the page's) are known only to a DoH server (a `FakeDoh`, with a certificate for `mozilla.cloudflare-dns.com`) that
 only the gateway reaches, by a CONNECT; and the gateway's datagrams leave from 127.0.0.2 so that a TURN server hearing 127.0.0.1
-proves the browser went around the gateway. The gateway resolves nothing: it answers no DNS query and no name sent as SOCKS5
-address type 3, on the relay or in a CONNECT.
+proves the browser went around the gateway. The gateway answers no DNS query; a name sent as SOCKS5 address type 3, on the relay
+or in a CONNECT, it resolves as a real proxy does, with the zone of that DoH and nothing else.
 
 What the product must do, to be what a retail Firefox is with no proxy at all (the same candidates, in the same time):
   * the name of the ICE server is resolved by the DoH of Firefox (`network.trr.mode` 3, found with no DNS at 162.159.61.4),
@@ -46,7 +46,8 @@ import pytest
 import _turn_chain as chain_mod
 from _doh_servers import DOH_PROVIDER_PREFS
 from _e2e_verdicts import turn_chain_problem
-from _udp_line import declared_udp, egress_by_proxy, measure_servers
+from _socks_servers import declare_exit
+from _udp_line import declared_udp, measure_servers
 from _waits import wait_until
 
 pytestmark = pytest.mark.e2e
@@ -63,39 +64,29 @@ PREFS = {"network.proxy.allow_hijacking_localhost": True, "network.proxy.no_prox
 PREFS_LOOPBACK_EXIT = {**PREFS, "media.peerconnection.ice.loopback": True}
 
 
-def _the_core_is_told_the_exit(monkeypatch, chain):
-    # The probe of the core that asks for the TCP exit goes nowhere (the world has no network but the gateway): it is told
-    # the exit of the chain, the address its datagrams leave from. The core's UDP measurement that follows is NOT replaced:
-    # it asks the chain's relay for a STUN Binding for real and compares what comes back with that exit, so the road
+def _the_chain_declares_its_exit(chain):
+    # The chain declares the exit its datagrams leave from (``declared_exit``): the core's question of the TCP exit crosses the chain, as a launch's does, to the echo of the lab, which answers that exit. Nothing of the
+    # measurement is replaced: the core's UDP measurement that follows asks the chain's relay for a STUN Binding for real and compares what comes back with that exit, so the road
     # is declared ``coherent`` by measurement and the engine sends the page's UDP to the relay.
-    try:
-        from invisible_core import _geo
-        monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(chain), raising=False)
-    except Exception:   # noqa: BLE001
-        pass
-    try:
-        from invisible_playwright import InvisiblePlaywright
-        monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None, raising=False)
-    except Exception:   # noqa: BLE001
-        pass
+    declare_exit(chain.server, chain.declared_exit)
 
 
 @pytest.fixture
-def gateway(monkeypatch):
+def gateway():
     # ⛔ THE EXIT OF THE LAB IS NOT A LOOPBACK ADDRESS. The TURN server tells the browser, in the XOR-MAPPED-ADDRESS of its answer, the
     # address it heard the Allocate from: the gateway's exit. nICEr throws away an answer whose mapped address is loopback as "bogus"
     # (stun_client_ctx.cpp nr_stun_transport_addr_check, unless the pref `media.peerconnection.ice.loopback` is on, which it is not in a
     # product), so the exit is a documentation address held on `lo` (root, Linux: the suite of this test is listed for Linux only).
     with chain_mod.lab_exit_address() as exit_ip, chain_mod.Chain(rtt_ms=130, exit_host=exit_ip) as chain:
-        _the_core_is_told_the_exit(monkeypatch, chain)
+        _the_chain_declares_its_exit(chain)
         yield chain
 
 
 @pytest.fixture
-def gateway_on_loopback(monkeypatch):
+def gateway_on_loopback():
     # The datagrams leave from chain_mod.EXIT_HOST (127.0.0.2); the gateway declares chain_mod.LAB_EXIT, an address the core accepts as an exit.
     with chain_mod.Chain(rtt_ms=130, declared_exit=chain_mod.LAB_EXIT) as chain:
-        _the_core_is_told_the_exit(monkeypatch, chain)
+        _the_chain_declares_its_exit(chain)
         yield chain
 
 
@@ -162,7 +153,7 @@ def _walk(gateway, firefox_binary, engine_at_least, prefs):
         held_starts = [a[0] for a in associations if a[0] >= held_from]
         auth = gateway.user is not None
     declared = declared_udp(gateway.proxy)
-    assert declared == "coherent", "the core did not measure the chain's UDP coherent (%s): the engine would not use the relay" % declared + gateway.explain(result)
+    assert declared == "whole", "the core did not declare the chain's UDP road whole (%s): the engine would not use the relay" % declared + gateway.explain(result)
     ok = result.get("status") == "DONE" and gateway.page.verdicts and gateway.page.verdicts[-1]["ok"]
     assert ok, "the page did not get a server-reflexive candidate that the TURN server saw (the page was waited for 30 s):" + gateway.explain(result)
     problem = turn_chain_problem(born, allocated_at, released_at, held_starts, requests, doh_questions, allocates, associations, via,

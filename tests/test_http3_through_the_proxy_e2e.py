@@ -52,20 +52,17 @@ import time
 
 import pytest
 
-import _lab_egress
 from _evidence_with_files import FailureEvidenceWithFiles
 from _host_address import this_host_address
-from _socks_servers import EXIT
+from _socks_servers import EXIT, declare_exit, forget_exit
 from _waits import wait_until
-from _udp_line import (declared_udp, egress_by_proxy, expected_protocols, h3_attempts, judge_visits, measure_servers,
+from _udp_line import (declared_udp, expected_protocols, h3_attempts, judge_visits, measure_servers,
                        no_https_record, relay_activity, visits_for)
 
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("the_udp_line")]
 
-#: What the product's own probe of the egress is told when there is no proxy: the exit of the fake proxy (RFC 5737 TEST-NET-1).
-EXIT_DIRECT = EXIT
-#: What the core is expected to have measured, by road.
-_DECLARED = {"socks5_coherent": "coherent", "socks5_no_udp": "no", "socks5_mismatched": "no", "socks5_unmeasured": "unmeasured"}
+#: The `road.exit.udp` the core is expected to have told the engine, by road (a relay measured `no` or `unmeasured` is `none`).
+_DECLARED = {"socks5_coherent": "whole", "socks5_no_udp": "none", "socks5_mismatched": "none", "socks5_unmeasured": "none"}
 #: The pause after each load (the retail method), and the nextHopProtocol of the document.
 PAUSE_MS = 2000
 #: The roads where QUIC can reach the server, so a QUIC connection of the browser is what its Alt-Svc turns into.
@@ -102,14 +99,14 @@ def _gateway(road: str, host: str):
     return gateway
 
 
-def _visits(road, server, monkeypatch, discover, relay=None, trace=None, **launch):
+def _visits(road, server, monkeypatch, relay=None, trace=None, **launch):
     """Visit the page of ``server`` ``visits_for(road)`` times in one context; the nextHopProtocol of the document of each visit.
     With a SOCKS5 gateway as ``relay``, ``trace["before"]`` is what it had been asked when the first visit began (after the core's own
     measurement of it): the base of ``h3_attempts``."""
-    from invisible_core import _geo
     from invisible_playwright import InvisiblePlaywright
 
-    monkeypatch.setattr(_geo, "_http_get", discover)
+    # The question of the exit is not replaced: with no proxy the lab declares the exit of the session (``tests/conftest.py``), and behind a proxy it crosses the proxy
+    # (a gateway, or the HTTP proxy that declared its exit) to the echo of the lab.
     # Failure evidence, only listening: a folder for the engine's own log of this launch, and a list this function fills, visit by visit.
     engine_log = launch.pop("engine_log", None)
     visit_log = launch.pop("visit_log", None)
@@ -176,7 +173,7 @@ def test_a_page_with_no_proxy_reads_h2_then_h3_then_h3(monkeypatch):
             visit_log = []
             try:
                 assert not no_https_record(server.address), no_https_record(server.address)
-                protocols = _visits("direct", server, monkeypatch, egress_by_proxy(direct=EXIT_DIRECT),
+                protocols = _visits("direct", server, monkeypatch,
                                            engine_log=str(evidence.files / "engine-log"), visit_log=visit_log)
                 # On a real network QUIC completes in 1 RTT and TCP+TLS in 2, so a browser with an Alt-Svc mapping takes QUIC; the lab server
                 # keeps that order (its TCP+TLS waits for the QUIC handshake of the same client, tests/_h3_server.py), so visits 2 and 3 read h3.
@@ -197,12 +194,12 @@ def test_a_page_behind_a_gateway_that_relays_udp_starts_on_h2_reaches_h3_within_
     host = this_host_address()
     with H3Server(host) as server, _gateway("socks5_coherent", host) as gateway:
         assert not no_https_record(host), no_https_record(host)
-        protocols = _visits("socks5_coherent", server, monkeypatch, egress_by_proxy(gateway), proxy=gateway.proxy,
+        protocols = _visits("socks5_coherent", server, monkeypatch, proxy=gateway.proxy,
                                   udp_stun_servers=measure_servers(gateway))
         carried = [(h, p) for h, p, _data in gateway.datagrams if (h, p) == (host, server.port)]
         declared = declared_udp(gateway.proxy)
         said = _report("socks5_coherent", protocols, server, gateway)
-    assert declared == "coherent", "the core measured the gateway %s, not coherent: the engine would not use its relay. %s" % (declared, said)
+    assert declared == "whole", "the core told the engine the road of the gateway is %s, not whole: the engine would not use its relay. %s" % (declared, said)
     problems = judge_visits("socks5_coherent", protocols)
     assert not problems, "; ".join(problems) + ". " + said
     assert carried, "the QUIC datagrams did not go by the relay of the gateway. " + said
@@ -224,13 +221,13 @@ def test_a_page_behind_a_socks5_proxy_that_is_not_coherent_reads_h2_on_every_vis
     trace = {}
     with H3Server(host) as server, _gateway(road, host) as gateway:
         assert not no_https_record(host), no_https_record(host)
-        protocols = _visits(road, server, monkeypatch, egress_by_proxy(gateway), relay=gateway, trace=trace, proxy=gateway.proxy,
+        protocols = _visits(road, server, monkeypatch, relay=gateway, trace=trace, proxy=gateway.proxy,
                                   udp_stun_servers=measure_servers(gateway))
         attempts = h3_attempts(server, gateway, trace["before"])
         to_the_server = [(h, p) for h, p, _data in gateway.datagrams if (h, p) == (host, server.port)]
         declared = declared_udp(gateway.proxy)
         said = _report(road, protocols, server, gateway)
-    assert declared == _DECLARED[road], "the core declared udp=%s, the road is %s. %s" % (declared, _DECLARED[road], said)
+    assert declared == _DECLARED[road], "the core declared road.exit.udp=%s, the road is %s. %s" % (declared, _DECLARED[road], said)
     problems = judge_visits(road, protocols)
     assert not problems, "; ".join(problems) + ". " + said
     assert not attempts, "; ".join(attempts) + ". " + said
@@ -268,10 +265,12 @@ def test_a_page_behind_an_http_proxy_reads_h2_on_every_visit_and_never_tries_h3(
         with H3Server(host) as server:
             proxy = ProxyToTheServer("http1", doh)
             proxy.target = (host, server.port)
+            declare_exit(proxy.server, EXIT)      # the question of the exit crosses this proxy to the echo of the lab, which answers this exit
             try:
-                protocols = _visits("http_proxy", server, monkeypatch, _lab_egress.echoes_of(EXIT_DIRECT), proxy=proxy.proxy)
+                protocols = _visits("http_proxy", server, monkeypatch, proxy=proxy.proxy)
                 connects = [c for c in proxy.connects if c == (host, server.port)]
             finally:
+                forget_exit(proxy.server)
                 proxy.close()
             said = _report("http_proxy", protocols, server) + "; CONNECTs to the server: %d" % len(connects)
         problems = judge_visits("http_proxy", protocols)

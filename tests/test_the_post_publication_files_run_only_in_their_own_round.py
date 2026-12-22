@@ -61,7 +61,7 @@ def test_naming_the_two_files_brings_back_their_e2e_tests_and_only_those():
 
 #: The interpreter of ``user-install.yml``: the gate's lock, and no invisible package (each test builds its own venv from the index). This driver runs pytest
 #: with every import of the two packages refused, as on that runner. The parking of the OS cursor (tests/_os_cursor.py, Windows) is not what this checks and
-#: needs an interactive desktop, which a unit run (a pre-push from a shell) may not have: it parks nothing here.
+#: needs an interactive desktop, which a unit run (one from a shell) may not have: it parks nothing here.
 _WITHOUT_THE_PACKAGES = """
 import importlib.abc, sys, types
 sys.modules["_os_cursor"] = types.SimpleNamespace(park=lambda: None, require_outside=lambda: None)

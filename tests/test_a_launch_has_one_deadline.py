@@ -88,10 +88,32 @@ def test_the_caller_s_timeout_and_proxy_reach_the_core(monkeypatch):
     assert seen["ready_timeout"] == 60.0
     wanted = {"type": "socks", "host": "127.0.0.1", "port": 1080,
               "username": "u", "password": "p"}
-    assert {k: seen["proxy"].get(k) for k in wanted} == wanted, seen["proxy"]
+    method, command = seen["proxy_command"]
+    assert method == "Browser.setBrowserProxy"
+    assert {k: command.get(k) for k in wanted} == wanted, command
+    assert "road" in command, "the first command of the session carries the road of the exit"
     assert "Browser.setBrowserProxy" not in engine.bounds, (
         "the proxy was sent here too, with a bound of its own")
     assert engine.startup == ["Browser.enable"]
+
+
+@pytest.mark.unit
+def test_a_launch_without_a_proxy_gives_the_core_the_explicit_no_proxy_with_the_road_of_an_exit_nobody_measured(monkeypatch):
+    """The first command is built with or without a proxy: the explicit "no proxy" carries the road of the core's unmeasured exit
+    (`Exit.unmeasured`: every form accepted, IPv4 and no IPv6, the UDP whole). The test takes away the exit of the composed session (the
+    conftest's declared one) to be in the case "nobody measured it"."""
+    monkeypatch.setattr(module, "session_exit", lambda prefs: None)
+    seen = _launch(monkeypatch, _Engine())
+    seen["server"].shutdown()
+    from invisible_core._exit import Exit
+    from invisible_core._proxy import road_of
+    # The expected road is the one the core builds for that exit (`Exit.to_road`), so it holds for every shape its `exit.v6` has (the boolean of
+    # one line of the core, the address or None of another); what the test proves of its own is asserted out loud below.
+    road = Exit.unmeasured(proxied=False).to_road(road_of(None))
+    assert seen["proxy_command"] == ("Browser.setNoBrowserProxy", {"road": road})
+    accepted = {"name": "accepted", "address": "accepted", "port_80": "accepted"}
+    assert road["forms"] == accepted and road["exit"]["v4"] is True and road["exit"]["udp"] == "whole"
+    assert not road["exit"]["v6"], "an exit nobody measured has no IPv6"
 
 
 @pytest.mark.unit
@@ -125,7 +147,11 @@ def test_an_actionability_timeout_is_playwright_s_timeout():
 def test_context_options_have_no_bound_of_their_own(monkeypatch, lab_exit):
     """newContext carries no timeout in Playwright, like newPage (#321). The exit of the context's proxy is a made-up one (the subject is
     the commands, not the measurement), and the GeoIP database is the lab's (``lab_exit``): the core looks the exit up for the position of the session even when the zone is
-    written, and with no database declared it asks GitHub which one is the latest."""
+    written, and with no database declared it asks GitHub which one is the latest.
+
+    The viewport is the usable area of the screen the launch declared, read from the browser, never a size typed here: the launch composes a new seed every time,
+    and a viewport is held to the area of the screen of the seed (`viewport_outside_the_screen`). 800x600 does not fit the 1280x599 area of the seeds whose screen
+    is 1280x720 CSS pixels (5931 of the 100000 seeds of ci/persona-seeds.json), so the test was red on the leg that drew one of them, whichever Python it was."""
     from invisible_core import _geo
     from _lab_egress import an_exit
     monkeypatch.setattr(_geo, "measure_exit", lambda proxy=None, stun_servers=(), **kw: an_exit(verdict="coherent"))
@@ -140,7 +166,7 @@ def test_context_options_have_no_bound_of_their_own(monkeypatch, lab_exit):
             "ignoreHTTPSErrors": True, "bypassCSP": True,
             "javaScriptEnabled": False, "hasTouch": True,
             "permissions": ["geolocation"], "locale": "de-DE",
-            "viewport": {"width": 800, "height": 600},
+            "viewport": seen["browser"].usable_area() or {"width": 800, "height": 600},
             "serviceWorkers": "block"})
     finally:
         seen["server"].shutdown()

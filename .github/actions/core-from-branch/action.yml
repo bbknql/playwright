@@ -1,0 +1,35 @@
+name: the core built from the branch
+description: >-
+  On a branch round whose pinned invisible-core is not on the package index, installs the wheel
+  that core-on-index.yml built from the core's branch, so the `invisible_core==N` the package
+  declares is already satisfied when it is installed. With no artifact (the pin is on the index)
+  it does nothing. Use it after setup-python and BEFORE the step that installs this package.
+inputs:
+  artifact:
+    description: The `artifact` output of core-on-index.yml (empty when the core comes from the index).
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    # The download is tried again, at most three times in all, ONLY when the network dropped it (scripts/ci_download_artifact.sh reads the error of
+    # `gh run download` to tell); any other error ends the step at once. `actions/download-artifact` keeps its error out of reach of a later step,
+    # so it cannot tell the two. The token needs `actions: read`, which the workflows that use this action grant.
+    - if: inputs.artifact != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.run_id }}
+        ARTIFACT: ${{ inputs.artifact }}
+        DEST: ${{ runner.temp }}/core-wheel
+      run: bash scripts/ci_download_artifact.sh
+    - if: inputs.artifact != ''
+      shell: bash
+      run: |
+        set -- "$RUNNER_TEMP"/core-wheel/invisible_core-*.whl
+        if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+          echo "FAIL the artifact holds $# wheel(s) named invisible_core-*.whl, one is expected"
+          exit 1
+        fi
+        python -m pip install "$1"

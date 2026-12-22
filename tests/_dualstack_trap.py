@@ -7,7 +7,8 @@ trap, so a query that reaches it is a LEAK of the system resolver, measured. It 
 of Firefox's connectivity service (``_dualstack_services.CONNECTIVITY_HOSTS``): a retail Firefox behind a proxy at home asks them of the home's DNS (the service checks DNS_v4, DNS_v6, DNS_HTTPS and the NAT64 name
 with native lookups, whatever the road of the pages is) and gets the answers of the internet, and without a reply the service says that DNS_HTTPS is not available, so the browser stops asking the HTTPS record of a
 site (nsHttpChannel.cpp ``canUseHTTPSRRonNetwork``). The trap answers those names as the zone of the lab does (``_dualstack_services.connectivity_zone``) and marks their record
-(``lab.TRAP_CONNECTIVITY_FIELD``), so that the report tells them from the leaks. Every other name is a leak. The record is the one of the zone server: the name, the type, the family and the client of the
+(``lab.TRAP_CONNECTIVITY_FIELD``), so that the report tells them from the leaks. The other exception is the name of a gateway that has several addresses (``_dualstack_services.gateway_zone``): a browser given its proxy by name asks it of the home's
+resolver and is answered with the A records of the lab (marked ``lab.TRAP_GATEWAY_FIELD``, not a leak). Every other name is a leak. The record is the one of the zone server: the name, the type, the family and the client of the
 plan, the namespace given at start-up.
 The server prints ``READY`` alone on a line once every socket is bound and listening, and answers the line ``flush`` of its standard input with ``FLUSHED`` once its log holds every query answered (``_dualstack_dns.serve_until_stopped``).
 """
@@ -31,17 +32,19 @@ AA_AND_RCODE = 0x040F
 
 
 class RefusingServer(dns.ZoneServer):
-    """The zone server whose zone is the connectivity service's names alone (``_dualstack_services.connectivity_zone``): those are answered and their record is marked, every other query it can read is
-    answered REFUSED (a packet it cannot read gets no answer, as in the zone server)."""
+    """The zone server whose zone is the connectivity service's names (``_dualstack_services.connectivity_zone``) and the name of the gateway that has several addresses (``gateway_zone``): those are answered and
+    their record is marked (``lab.TRAP_CONNECTIVITY_FIELD``, ``lab.TRAP_GATEWAY_FIELD``), every other query it can read is answered REFUSED (a packet it cannot read gets no answer, as in the zone server)."""
 
     def __init__(self, binds: Sequence[str], port: int, log: Callable[[Dict[str, object]], None], namespace: str) -> None:
-        super().__init__(binds, port, services.connectivity_zone(), log, namespace)
+        super().__init__(binds, port, {**services.connectivity_zone(), **services.gateway_zone()}, log, namespace)
 
     def _tag(self, query: dns.Query) -> Dict[str, object]:
+        if query.name in services.gateway_zone():
+            return {lab.TRAP_GATEWAY_FIELD: True}
         return {lab.TRAP_CONNECTIVITY_FIELD: True} if query.name in self.zone else {}
 
-    def _handle(self, packet: bytes, source: str, over_tcp: bool) -> Optional[bytes]:
-        response = super()._handle(packet, source, over_tcp)
+    def _handle(self, packet: bytes, source: str, over_tcp: bool, port: int = 0) -> Optional[bytes]:
+        response = super()._handle(packet, source, over_tcp, port)
         if response is None:
             return None
         query = dns.parse(packet)

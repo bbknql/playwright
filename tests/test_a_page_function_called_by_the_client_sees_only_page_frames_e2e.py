@@ -327,7 +327,7 @@ def test_a_violation_the_clients_evaluate_causes_does_not_name_a_location_of_the
 
         # Each violation is found by what it blocked, never by its place in the list: the browser's own load of /favicon.ico is reported to the
         # page too, from a privileged module (sourceFile "resource"), a few milliseconds from the page's own, in either order (retail Firefox 159.0
-        # on Windows, ten launches: RetailCaptures notes/csp-favicon.md, run 47702941223; ours heard the favicon's first in run 47695697638).
+        # on Windows, ten launches: run 47702941223; ours heard the favicon's first in run 47695697638).
         assert wait_until(lambda: blocked("by-the-page"), DEADLINE, lambda: page.wait_for_timeout(50)), (
             "the violation the page itself causes was never recorded (after %.0f s): %r" % (DEADLINE, violations()))
         control = blocked("by-the-page")[0]

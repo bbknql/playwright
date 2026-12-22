@@ -26,6 +26,7 @@ from types import SimpleNamespace
 import pytest
 
 from invisible_core.juggler import PageActs
+from invisible_core.juggler import _stroke
 from invisible_core.juggler import actions as core_actions
 from invisible_core.juggler.actions import Actions
 from invisible_core.juggler.connection import EventListeners
@@ -56,6 +57,8 @@ class VirtualClock:
 
     def __init__(self) -> None:
         self.t = 0.0
+        #: The start of every stroke, on this clock, by its id: what an instant a command carries (`at`) is counted from.
+        self.strokes: dict = {}
 
     def now(self) -> float:
         return self.t
@@ -153,6 +156,7 @@ def build_page(clock, boxes, *, seed, number, budget, hits="all", draws=True,
     server.attach(SimpleNamespace(emit_message=messages.append))
     context = Dispatcher(server, None)
     context.options = {"hasTouch": True}   # the golden has a tap, and stock refuses one on a context without touch
+    context.browser = SimpleNamespace(viewport_outside_the_screen=lambda viewport: None)   # no screen declared: `set_viewport_size` is not held to an area
     conn = RecordingConnection(clock, boxes)
     injected = FakeInjected(conn, boxes, hits)
     actions = Actions(conn, "sess", Life(), injected, acts=PageActs(number),
@@ -184,6 +188,14 @@ def clock(monkeypatch):
     # `perf_counter` is not read on this path: the pacer's clock is the `now`/`sleep` the pointer hands the core (`_CLOCK`).
     monkeypatch.setattr(core_actions, "time", SimpleNamespace(
         sleep=c.sleep, monotonic=c.now, perf_counter=time.perf_counter))
+    # every stroke notes its start on this clock: a command carries its instant as an offset from it, and the engine is born at it.
+    stroke_init = _stroke.Stroke.__init__
+
+    def noting_init(self, *args, **kwargs):
+        stroke_init(self, *args, **kwargs)
+        c.strokes[self.id] = self.t0
+
+    monkeypatch.setattr(_stroke.Stroke, "__init__", noting_init)
     monkeypatch.delenv(_cursor.ENGINE_ENV, raising=False)
     monkeypatch.delenv(_cursor.LANDING_ENV, raising=False)
     _cursor._reset_warnings()
@@ -221,10 +233,27 @@ def play(page, clock, ops):
             raise ValueError(kind)
 
 
-def _normalised(log):
-    # JSON round trip: the golden is JSON, and a float survives it exactly. `stroke` and `at` are the tags of the core's strokes, which
-    # 5d9ad70 did not send: what the golden holds is the events and the instants they went out at, which the log's `t` still is.
-    return [{k: v for k, v in e.items() if k not in ("stroke", "at")} for e in json.loads(json.dumps(log))]
+def _normalised(log, strokes):
+    """The log as the golden holds it: the events, and the instant each of them reaches the page.
+
+    JSON round trip: the golden is JSON, and a float survives it exactly. A command of a stroke carries `stroke` and `at`, which
+    5d9ad70 did not send, and the engine holds it until its instant: it reaches the page at the start of its stroke plus `at`,
+    however early the client wrote it (`max(0, at - EARLY_MS)`, and EARLY_MS is the installed core's, none for a core that writes
+    AT the instant). So the `t` of a command that carries `at` is that instant, and the write itself is asserted on the way: it is
+    never earlier than EARLY_MS before the instant, and never later than it."""
+    early_ms = getattr(_stroke, "EARLY_MS", 0.0)
+    out = []
+    for e in json.loads(json.dumps(log)):
+        if "at" in e:
+            start = strokes[e["stroke"]]
+            born = round(start + e["at"] / 1000.0, 9)
+            earliest = round(start + max(0.0, e["at"] - early_ms) / 1000.0, 9)
+            assert earliest <= e["t"] <= born, (
+                "%s of the stroke %s, planned at %.3f ms of it, was written at %.6f s of a stroke that began at %.6f: that is not "
+                "between %.6f and %.6f" % (e.get("type", e["m"]), e["stroke"], e["at"], e["t"], start, earliest, born))
+            e["t"] = born
+        out.append({k: v for k, v in e.items() if k not in ("stroke", "at")})
+    return out
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -245,7 +274,7 @@ def test_a_plain_action_draws_the_walk_the_client_used_to_draw(clock, name):
                       hits=spec.get("hits", "all"))
     play(page, clock, spec["ops"])
     expected = GOLDEN[name]["engine_events"]
-    got = _normalised(page.log)
+    got = _normalised(page.log, clock.strokes)
     assert len(got) == len(expected)
     assert got == expected
 

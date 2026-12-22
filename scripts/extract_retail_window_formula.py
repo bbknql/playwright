@@ -12,7 +12,7 @@ The formula is then APPLIED to the 1920x1080 work area the capture's page read (
 ``innerHeight``, ``screenX``, ``screenY``, ``mozInnerScreenX/Y`` and the popup that names no size, exactly, or the extraction fails: a formula that does not reproduce the capture is not a formula.
 The file carries those capture values (``capture_case``) so that the unit test repeats the proof without the capture. One command writes it; without ``--write`` it compares:
 
-    python scripts/extract_retail_window_formula.py --captures <RetailCaptures>/captures --round 2026-12-01-window-geometry-r12 --run-url <url> --commit <RetailCaptures commit> --write
+    python scripts/extract_retail_window_formula.py --captures <captures>/captures --round 2026-12-01-window-geometry-r12 --run-url <url> --commit <captures commit> --write
 """
 from __future__ import annotations
 

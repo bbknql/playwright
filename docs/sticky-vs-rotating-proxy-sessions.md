@@ -120,6 +120,42 @@ if you want each visit fully walled off from the others,
 [one browser context per session](isolate-identities-browser-context-per-session.md)
 keeps cookies and storage from bleeding between them.
 
+## What the browser does when the exit rotates or changes
+
+Two cases differ, and the browser treats them differently.
+
+**A proxy that gives another exit to each connection.** The launch goes on. While
+it measures the exit, two answers for the same address family name different
+networks, so the browser records the exit as not stable (`Exit.stable` is `False`).
+The session is not closed when the address differs later. A site then sees each connection arrive from
+a different address, which a home line does not do. The browser cannot make one line
+out of that: to look like one user at home, with one address for the whole visit, use
+the fixed (sticky) session of your provider.
+
+**An exit that was one address and changes while the session is open.** This is
+what happens when a sticky session expires. The session goes on: nothing is refused
+and nothing ends. At most once every 120 seconds, the call that opens a context or a
+page measures the exit again and compares it with the exit of the launch: the IPv4
+exit, the /64 prefix of the IPv6 exit, and the address a site sees. If one of them
+differs, the time zone and the position of the session become the ones the core
+decides for the new exit, as it decided them at launch: a context you made with no
+`timezone_id`, no `geolocation` and no `proxy` of your own is told the new ones, and
+so is every context and page you open from then on. A time zone you wrote with
+`timezone=` stays, and so does a context that has its own zone, position or proxy.
+If the exit goes back to the one of the launch, the zone and the position of the
+launch come back. The language does not change: the browser keeps the one it
+declared at launch. What WebRTC shows follows the exit as well when the exit keeps the
+address families it had at launch (IPv4 only, or IPv4 and IPv6): the browser tells the
+engine the road of the new exit, with its /64, and measures the UDP of the new exit once
+(one more UDP association at your proxy for each change of exit; none for a proxy that
+carries no UDP). If the exit goes back, the road of the launch comes back. If the exit gains or
+loses a family, the network of the launch stays; this is a known limit of this version.
+The check applies when
+the exit of the launch was stable or nothing was asked twice to tell; it does not
+apply to the rotating case above. If the repeated measurement gets no answer, or
+misses a family the launch had, nothing is known about the new place: the zone and
+the position stay what they were, however many checks in a row.
+
 ## What neither sticky nor rotating fixes
 
 This is the part that gets skipped, and it is the part that decides whether the

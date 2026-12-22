@@ -38,7 +38,8 @@ oracle sees from the published engine and from the candidate under that name is 
 It measures the entry against retail: stock-test: tests/test_the_channel_asks_the_https_record_of_its_origin_as_retail_e2e.py::test_the_channel_asks_the_https_record_of_its_origin_as_retail_does
 
 Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail) and the jobs ``e2e-network`` and ``e2e-network-windows`` of
-.github/workflows/e2e.yml, after the network oracle, with the retail build they fetch.
+.github/workflows/e2e.yml, after the network oracle, with the retail build they fetch. The two other tests of the row that need the oracle's lab (the CONNECTs to a proxy that asks for credentials and the DoH questions of a visit) do not run
+there: they run in the jobs ``e2e-network-cells`` and ``e2e-network-cells-windows``, one part each.
 """
 from __future__ import annotations
 
@@ -87,7 +88,7 @@ def _retail_prefs(lab) -> dict:
 
 
 def _retail_run(executable: str, model: Path, lab) -> List[int]:
-    with cells.CellRetailSession(executable, _retail_prefs(lab), {}, trust_model=model) as session:
+    with cells.CellRetailSession(executable, _retail_prefs(lab), {}, trust_model=model, marionette_recommended=True) as session:
         driver = retail.RetailDriver(session)
         mark = len(lab.doh.queries)
         driver.goto(_url(lab))

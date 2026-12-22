@@ -16,13 +16,12 @@ from __future__ import annotations
 
 import pytest
 
-import _lab_egress
 import _turn_chain as chain_mod
 from _doh_servers import FakeDoh
 from _host_address import this_host_address
 from _http_proxy import HttpProxy
-from _socks_servers import EXIT, OTHER_EXIT, Gateway
-from _udp_line import declared_udp, egress_by_proxy, measure_servers
+from _socks_servers import EXIT, OTHER_EXIT, Gateway, declare_exit, forget_exit
+from _udp_line import declared_udp, measure_servers
 from _witness import Witness
 from test_webrtc_realness import _e2e_binary, _launch, _launch_behind  # noqa: F401
 
@@ -73,23 +72,21 @@ def _gather(page_launcher, w: Witness):
         return page.evaluate(_PROBE_JS, w.target)
 
 
-# (id, how the gateway is made, what the core must have declared for its UDP)
+# (id, how the gateway is made, the `road.exit.udp` the core must have told the engine: `none` for a relay measured `no` or `unmeasured`)
 SOCKS_SCENARIOS = [
-    ("the_proxy_refuses_udp", lambda: _gateway(udp="refuse"), "no"),
-    ("the_udp_of_the_proxy_leaves_from_another_address", lambda: _gateway(udp="relay", udp_exit=OTHER_EXIT), "no"),
-    ("the_relay_never_answers", lambda: _gateway(udp="relay", stun_answers=False), "unmeasured"),
+    ("the_proxy_refuses_udp", lambda: _gateway(udp="refuse"), "none"),
+    ("the_udp_of_the_proxy_leaves_from_another_address", lambda: _gateway(udp="relay", udp_exit=OTHER_EXIT), "none"),
+    ("the_relay_never_answers", lambda: _gateway(udp="relay", stun_answers=False), "none"),
 ]
 
 
 @pytest.mark.parametrize("make,declared", [(m, d) for _i, m, d in SOCKS_SCENARIOS], ids=[i for i, _m, _d in SOCKS_SCENARIOS])
-def test_behind_a_socks5_proxy_that_cannot_carry_the_udp_nothing_is_sent_direct(monkeypatch, witness, make, declared):
+def test_behind_a_socks5_proxy_that_cannot_carry_the_udp_nothing_is_sent_direct(witness, make, declared):
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
-    gateway = make()
+    gateway = make()      # the gateway declares its exit: the question of the exit of the launch crosses it to the echo of the lab
     try:
-        monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(gateway))
         found = _gather(lambda: _launch_behind(gateway, binary_path=binary), witness)
         assert declared_udp(gateway.proxy) == declared, "the scenario is not the one it says"
     finally:
@@ -101,17 +98,17 @@ def test_behind_a_socks5_proxy_that_cannot_carry_the_udp_nothing_is_sent_direct(
     assert not [c for c in found if " typ srflx " in c or " typ relay " in c], "a candidate that nothing allocated: %s" % (found,)
 
 
-def test_behind_an_http_proxy_nothing_is_sent_direct(monkeypatch, witness):
+def test_behind_an_http_proxy_nothing_is_sent_direct(witness):
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
     doh = FakeDoh({})
     proxy = HttpProxy("http-proxy", doh)
+    declare_exit(proxy.server, EXIT)      # the question of the exit of the launch crosses this proxy to the echo of the lab, which answers this exit
     try:
-        monkeypatch.setattr(_geo, "_http_get", _lab_egress.echoes_of(EXIT))
         found = _gather(lambda: _launch(proxy=proxy.proxy, binary_path=binary), witness)
     finally:
+        forget_exit(proxy.server)
         proxy.close()
         doh.close()
     assert not witness.heard()["udp"], "the witness heard a datagram behind an HTTP proxy: %s" % (witness.heard()["udp"],)
@@ -120,31 +117,27 @@ def test_behind_an_http_proxy_nothing_is_sent_direct(monkeypatch, witness):
     assert not [c for c in found if " typ srflx " in c or " typ relay " in c], "a candidate that nothing allocated: %s" % (found,)
 
 
-def test_the_control_with_no_proxy_the_witness_hears_the_browser_direct(monkeypatch, witness):
+def test_the_control_with_no_proxy_the_witness_hears_the_browser_direct(witness):
     """Without this the green above proves nothing: the laboratory must SEE a direct datagram and a direct connection."""
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
-    monkeypatch.setattr(_geo, "_http_get", _lab_egress.echoes_of(EXIT))       # the world has no network: nothing to wait for
-    _gather(lambda: _launch(binary_path=binary), witness)
+    _gather(lambda: _launch(binary_path=binary), witness)       # a launch with no proxy leaves from the exit the lab declares for the session (``tests/conftest.py``)
     heard = witness.heard()
     assert heard["udp"], "the witness heard no datagram of a browser with no proxy: the laboratory does not see a direct send"
     assert heard["tcp"], "the witness heard no connection of a browser with no proxy: the laboratory does not see a direct connection"
     assert not [h for h in heard["udp"] + heard["tcp"] if h[0] == EXIT_ADDRESS], "a direct send came from the exit of the gateways"
 
 
-def test_the_control_behind_a_coherent_gateway_the_witness_hears_the_exit_only(monkeypatch, witness):
+def test_the_control_behind_a_coherent_gateway_the_witness_hears_the_exit_only(witness):
     """The relay is seen too: the datagrams and the connections of a proxy that carries UDP arrive FROM ITS EXIT, and from nowhere else."""
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
     gateway = _gateway(udp="relay")
     try:
-        monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(gateway))
         _gather(lambda: _launch_behind(gateway, binary_path=binary), witness)
-        assert declared_udp(gateway.proxy) == "coherent"
+        assert declared_udp(gateway.proxy) == "whole"
     finally:
         gateway.close()
     heard = witness.heard()
