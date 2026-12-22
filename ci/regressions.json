@@ -4555,5 +4555,93 @@
   "fix": "oss-invisible/playwright@b4eab092bee10a774a4d9561c7f758d318c0b30b",
   "pr": "oss-invisible/playwright#738",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host_aa_stable.py::test_the_a_a_of_run_50956850522_differs_only_in_what_the_check_of_the_loaded_modules_opened_and_is_green",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host_aa_stable.py::test_a_file_next_to_a_module_that_another_thread_of_one_engine_opened_too_is_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host_aa_stable.py::test_one_launch_where_another_thread_opened_the_file_is_enough_to_judge_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host_aa_stable.py::test_a_module_only_one_engine_loads_is_red_whoever_reads_its_signature",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_what_only_the_thread_that_opens_the_catalogs_opened_is_the_check_of_the_modules",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_a_tree_where_no_thread_opens_a_catalog_has_no_check_of_the_modules",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_the_threads_of_a_stranger_with_the_pid_of_the_tree_are_not_the_check_of_the_tree",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_the_footprint_of_a_windows_launch_keeps_the_check_of_the_modules_in_canonical_paths",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host oracle judged the files that only Firefox's check of its loaded modules opened (.mui, catalogs, a folder): how many modules a launch checks is the order of two idle runnables, so the A/A of one engine was red on them (run 50956850522, job 157309685856)",
+  "fix": "oss-invisible/playwright@f556c1357ec346b946f2c2a3d6382771e8e9468b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
  }
 ]
