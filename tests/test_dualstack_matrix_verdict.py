@@ -841,6 +841,42 @@ def test_the_order_is_declared_only_where_the_a_has_an_aaaa_to_follow_and_the_ra
     assert m.cell_by_id("e4-sym").sync and m.sync_reference_ids() == {"cli46/hint/network.http.happy_eyeballs_enabled=True"}
 
 
+#: The cells of ours that judge a name of ``HE_DESTINATIONS`` against a declared family and have no order of the answers, each with why none is needed.
+UNORDERED_CELLS = {
+    "direct-cli4": "the client has IPv4 only: there is no second answer to order",
+    "direct-cli6": "the client has IPv6 only: there is no second answer to order",
+}
+
+
+def test_every_cell_judged_on_a_declared_family_has_its_answers_ordered_by_the_lab_or_is_the_race_or_asks_no_aaaa():
+    """The family ours is read against for a name of ``HE_DESTINATIONS`` is a fact of the network only if the lab decides which answer comes first: a cell that resolves with the lab's DNS (``aaaa_first``, a held type) or with its DoH
+    behind a road (``doh_aaaa_first``). A cell with none of them reads the family of a race the machine decides."""
+    unordered = {}
+    for cell in m.cells_catalogue():
+        assert not (cell.aaaa_first and cell.doh_aaaa_first), cell.id
+        if cell.ref_family is None or m.declared_family(cell.ref_family) is None or not m.he_hosts(cell.workload):
+            continue
+        if cell.aaaa_first or cell.held or cell.doh_aaaa_first or cell.sync or m.ipv6_off_in_the_browser(cell.prefs, cell.declaration):
+            continue
+        unordered[cell.id] = lab.client(cell.net).families
+    assert sorted(unordered) == sorted(UNORDERED_CELLS), unordered
+    assert all(len(families) == 1 for families in unordered.values()), unordered
+
+
+def test_the_cells_behind_a_road_have_the_doh_alone_order_their_answers_and_no_retail_run_has():
+    assert m.cell_by_id("proxy-socks5-none-v6first").doh_aaaa_first and m.cell_by_id("context-a").doh_aaaa_first
+    for cell_id in ("direct-cli46", "held-aaaa-cli46", "e4-v6off", "e4-sym"):
+        assert not m.cell_by_id(cell_id).doh_aaaa_first, cell_id
+
+
+def test_an_a_of_the_doh_that_the_guard_let_go_is_a_lab_error_of_the_cell_and_no_difference_of_ours():
+    host = m.destination_host(m.HE_DESTINATIONS[0])
+    late = {"service": "doh", "event": "released", "name": host, "type": "A", "order": "after-aaaa", "order_guard_expired": True, "client": "cli46"}
+    problems = m.doh_order_problems(run(record(), doh_log=[late]))
+    assert len(problems) == 1 and problems[0].startswith("lab error, no finding about ours: ours %s: blocked: " % host) and "the DoH of the lab" in problems[0], problems
+    assert m.doh_order_problems(run(record(), doh_log=[dict(late, order_guard_expired=False)])) == []
+
+
 def test_a_reference_of_a_cell_that_is_the_race_of_the_families_is_used_by_no_cell_that_is_not():
     """A reference is shared between the cells that name it by id, and what it declares (``Reference.aaaa_first``) is a function of the reference alone: a cell that is not the race and runs against the reference of one that is would be read against an order its
     reference was not given."""

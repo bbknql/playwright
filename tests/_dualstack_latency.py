@@ -12,6 +12,8 @@ DoH, ``_dualstack_services.LabDoh``, and by the resolver of the fake proxies, wh
 * ``aaaa_first`` (no A or AAAA is held; it also holds the HTTPS answer, in the next item, with the limit that remains of what it orders): the A answer of a name is sent to a client only after an AAAA answer of the same name has been sent to the same client in the same run (``AFTER_AAAA``), so the AAAA is the first answer on the wire
   of the first lookup of the run. A later lookup of the run finds the AAAA already sent and its A does not wait: the A and the AAAA are not paired one for one, because on Linux glibc sends both of a lookup together from one socket
   and returns when it has both, while the lookup of Firefox that asks the A alone comes from another socket.
+* ``doh_aaaa_first`` (no other order with it; a run whose browser resolves with the lab's DoH behind a proxy): the DoH alone orders, by ticket: the n-th A question of a listed name (in a run) is answered once n AAAA answers of the name
+  were sent by the DoH in that run (``_dualstack_services.LabDoh``), so a second context is ordered like the first. The lab's DNS answers at once, because the resolver of the fake proxies asks the A and then the AAAA one after the other; the HTTPS answer is not held.
 * ``aaaa_first`` also holds the NEGATIVE answer to the HTTPS question (type 65, the bare name or ``_<port>._https.<name>``, ``https_owner``) of such a name when the zone has no HTTPS record for it, until the site has accepted a connection of
   the same client over EITHER family (``ACCEPT``, the count of accepts of family 4 plus that of family 6 read when the question arrives). A name that has an HTTPS record in the zone (``h3hint.test``) is never held. WHY: Happy Eyeballs of
   Firefox 159 starts its 25 ms resolution delay (``network.http.happy_eyeballs_resolution_delay``) from the FIRST completed answer of any type, the HTTPS one included (``third_party/rust/happy-eyeballs/src/lib.rs``,
@@ -64,30 +66,32 @@ RELEASING_FAMILY = {HELD_AAAA: 4, HELD_A: 6}
 RELEASING_FAMILIES = {HELD_AAAA: (4,), HELD_A: (6,), HTTPS_TYPE: (4, 6)}
 
 
-def write_profile(path: Path, held: Optional[str], names: Sequence[str], seconds: float, aaaa_first: bool = False) -> None:
+def write_profile(path: Path, held: Optional[str], names: Sequence[str], seconds: float, aaaa_first: bool = False, doh_aaaa_first: bool = False) -> None:
     """The network of the next runs: the answers of ``held`` (``A`` or ``AAAA``) of ``names`` are held until the connection of the other family is accepted, and at most ``seconds`` (the guard); ``aaaa_first`` (with ``held``
     None) sends the A of ``names`` after an AAAA of the name (at most ``seconds`` after the question). ``held`` None with no ``aaaa_first`` is the network that holds nothing (no name, no second: a server that reads it answers all at once and
     its records say ``held`` 0). The file is replaced as a whole, so a server never reads half of it."""
     if aaaa_first and held is not None:
         raise ValueError("a network that sends the AAAA first holds no type, not %r" % (held,))
-    if held is None and not aaaa_first:
+    if doh_aaaa_first and (held is not None or aaaa_first):
+        raise ValueError("a network whose DoH sends the AAAA first holds no type and has no other order, not held %r, aaaa_first %r" % (held, aaaa_first))
+    if held is None and not aaaa_first and not doh_aaaa_first:
         if names or seconds:
             raise ValueError("a network that holds nothing has no names and no seconds, not %r and %r" % (list(names), seconds))
     elif held is not None and held not in HELD_TYPES:
         raise ValueError("a held type is one of %s, not %r" % (", ".join(HELD_TYPES), held))
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".new")
-    temporary.write_text(json.dumps({"held": held, "names": sorted(n.lower() for n in names), "seconds": seconds, "aaaa_first": aaaa_first}, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.write_text(json.dumps({"held": held, "names": sorted(n.lower() for n in names), "seconds": seconds, "aaaa_first": aaaa_first, "doh_aaaa_first": doh_aaaa_first}, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(temporary, path)
 
 
-def write_network(path: Path, held: Optional[str], names: Sequence[str], aaaa_first: bool = False) -> None:
+def write_network(path: Path, held: Optional[str], names: Sequence[str], aaaa_first: bool = False, doh_aaaa_first: bool = False) -> None:
     """The network of a cell (``Cell.held``): nothing is held (``held`` None), or the answers of ``held`` of ``names`` wait for the connection of the other family; with ``aaaa_first`` (``held`` None only, else ValueError) the A of
-    ``names`` is sent after an AAAA of the name. The seconds written are the guard (``RELEASE_GUARD_SECONDS``)."""
+    ``names`` is sent after an AAAA of the name; with ``doh_aaaa_first`` (alone, else ValueError) the DoH alone orders them. The seconds written are the guard (``RELEASE_GUARD_SECONDS``)."""
     if aaaa_first and held is not None:
         raise ValueError("a network that sends the AAAA first holds no type, not %r" % (held,))
-    on = held is not None or aaaa_first
-    write_profile(path, held, names if on else (), RELEASE_GUARD_SECONDS if on else 0.0, aaaa_first)
+    on = held is not None or aaaa_first or doh_aaaa_first
+    write_profile(path, held, names if on else (), RELEASE_GUARD_SECONDS if on else 0.0, aaaa_first, doh_aaaa_first)
 
 
 class Waiter:
@@ -236,6 +240,15 @@ class Profile:
     def aaaa_first(self, name: str) -> bool:
         """Whether the network sends the A answer of ``name`` only after an AAAA answer of the name was sent in the run."""
         return bool(self._read().get("aaaa_first")) and self._listed(name)
+
+    def doh_aaaa_first(self, name: str) -> bool:
+        """Whether the network's DoH alone sends the n-th A answer of ``name`` only after n AAAA answers of the name (``release_of`` and ``guard_of`` say nothing of it)."""
+        return bool(self._read().get("doh_aaaa_first")) and self._listed(name)
+
+    def doh_guard(self) -> float:
+        """The guard in seconds of an A the DoH orders (``doh_aaaa_first``): the ``seconds`` of the profile."""
+        seconds = self._read().get("seconds", 0.0)
+        return float(seconds) if isinstance(seconds, (int, float)) and seconds > 0 else 0.0
 
     def release_of(self, name: str, qtype: str, has_https: bool = True) -> Optional[str]:
         """What the answer to the question waits for: ``ACCEPT`` (the held type of a listed name, and the negative HTTPS answer of a listed name of a network that sends the AAAA first: ``has_https`` False says the zone has no HTTPS record for

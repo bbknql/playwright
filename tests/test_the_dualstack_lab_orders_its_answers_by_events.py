@@ -443,6 +443,96 @@ def test_the_doh_of_the_lab_counts_the_aaaa_answers_of_the_run_that_asks_and_not
         lab.close()
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------------------- behind a road the DoH alone sends the AAAA first
+
+def doh_ask(server: Any, name: str, qtype: int, ident: int) -> Any:
+    import _doh_servers as doh
+
+    return server._answer("4", "POST", doh.DOH_PATH, "application/dns-message", doh.encode_query(name, qtype, ident))
+
+
+def test_the_doh_of_the_lab_sends_the_a_asked_first_after_the_aaaa_over_h2_and_each_later_pair_as_the_first(tmp_path):
+    """Behind a road the browser resolves with the DoH of the lab: the n-th A question of a listed name is answered once n AAAA answers of the name were, so a second context (the second lookup of the name) is ordered as the first."""
+    import _doh_servers as doh
+
+    lab = _Lab(tmp_path)
+    try:
+        latency.write_network(lab.profile, None, [BOTH, HINT], doh_aaaa_first=True)
+        lab.ask("A", 9)
+        assert lab.answered() == 9, "the lab's DNS answers the A of the same network at once: it is the DoH alone that orders them"
+        assert doh_ask(lab.services.doh, BOTH, doh.QTYPE_HTTPS, 1).delay == 0.0, "the negative HTTPS answer is not held"
+        for ident in (10, 20):      # the first visit of a context and the one of the second context
+            asked = doh_ask(lab.services.doh, BOTH, doh.QTYPE_A, ident)
+            due = 100.0 + asked.delay      # what the h2 loop of the DoH computes when it holds an answer, and compares with the clock
+            assert not (due <= 100.0), "the A asked before its AAAA is held (question %d)" % ident
+            assert doh_ask(lab.services.doh, BOTH, doh.QTYPE_AAAA, ident + 1).delay == 0.0, "the AAAA is answered at once"
+            assert due <= 100.0, "the AAAA of its own lookup releases it (question %d)" % ident
+        lab.dns.flush()
+        assert all("order" not in r for r in lab.records), lab.records
+    finally:
+        lab.close()
+
+
+def test_the_doh_of_the_lab_sends_the_a_after_the_aaaa_over_h1_and_the_aaaa_of_another_connection_wakes_it(tmp_path):
+    """h1 answers one request of a connection at a time: the A waits in the thread of its connection, and the AAAA, answered by the thread of another one, wakes it."""
+    import threading
+
+    import _doh_servers as doh
+
+    profile = tmp_path / "latency.json"
+    latency.write_network(profile, None, [BOTH], doh_aaaa_first=True)
+    records: List[Dict[str, Any]] = []
+    server = services.LabDoh(zone(), records.append, latency.Profile(profile))
+    replies: List[Any] = []
+
+    def ask_over_h1(ident: int) -> None:
+        server._h1_thread.active = True
+        replies.append(doh_ask(server, BOTH, doh.QTYPE_A, ident))
+
+    try:
+        for ident in (1, 2):
+            thread = threading.Thread(target=ask_over_h1, args=(ident,), daemon=True)
+            thread.start()
+            assert doh.wait_until(lambda asking=thread: server._waiters or not asking.is_alive(), DEADLINE) and thread.is_alive(), "the A asked first waits for its AAAA (lookup %d)" % ident
+            doh_ask(server, BOTH, doh.QTYPE_AAAA, ident + 10)
+            thread.join(DEADLINE)
+            assert not thread.is_alive() and len(replies) == ident, "the AAAA of the other connection did not wake the A (lookup %d)" % ident
+    finally:
+        server.close()
+    kinds = [(r["type"], r.get("event"), r.get("order"), r.get("order_guard_expired")) for r in records]
+    assert kinds == [("A", None, None, None), ("AAAA", None, None, None), ("A", "released", "after-aaaa", False)] * 2, kinds
+
+
+def test_an_a_the_doh_ordered_that_has_no_aaaa_goes_at_the_guard_and_the_record_says_so(tmp_path):
+    import _doh_servers as doh
+
+    profile = tmp_path / "latency.json"
+    latency.write_profile(profile, None, [BOTH], 0.05, doh_aaaa_first=True)
+    records: List[Dict[str, Any]] = []
+    server = services.LabDoh(zone(), records.append, latency.Profile(profile))
+    try:
+        due = 100.0 + doh_ask(server, BOTH, doh.QTYPE_A, 1).delay
+        assert not (due <= 100.0), "held while no AAAA of the name was answered and its guard has not run out"
+        assert due <= 1e12, "the guard let it go"
+    finally:
+        server.close()
+    released = [r for r in records if r.get("event") == "released"]
+    assert [(r["name"], r["type"], r["order"], r["order_guard_expired"]) for r in released] == [(BOTH, "A", "after-aaaa", True)], records
+
+
+def test_the_profile_that_has_the_doh_alone_order_the_answers_leaves_the_lab_dns_as_it_is_and_takes_no_other_order(tmp_path):
+    profile = tmp_path / "latency.json"
+    for held, first in ((he.HELD_AAAA, False), (None, True)):
+        with pytest.raises(ValueError):
+            latency.write_network(profile, held, [BOTH], aaaa_first=first, doh_aaaa_first=True)
+    latency.write_network(profile, None, [BOTH], doh_aaaa_first=True)
+    on = latency.Profile(profile)
+    assert on.doh_aaaa_first(BOTH) and not on.doh_aaaa_first("v4only.test") and on.doh_guard() > 0
+    assert on.release_of(BOTH, "A") is None and on.release_of(BOTH, "HTTPS", False) is None and on.delay_of(BOTH, "A") == 0.0 and not on.aaaa_first(BOTH)
+    latency.write_network(profile, None, [BOTH])
+    assert not latency.Profile(profile).doh_aaaa_first(BOTH) and json.loads(profile.read_text(encoding="utf-8"))["doh_aaaa_first"] is False
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the negative HTTPS answer of a name that sends the AAAA first
 
 #: Happy Eyeballs of Firefox 159 starts its 25 ms resolution delay from the FIRST completed answer of any type, the HTTPS one included (``third_party/rust/happy-eyeballs/src/lib.rs`` ``process_output_inner`` :1227-1252), so on a
