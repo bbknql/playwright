@@ -4673,8 +4673,7 @@ def test_the_host_only_row_of_windows_is_what_the_script_writes_from_the_diff_of
     derived, refused = retail.derive_host_only(windows_diff(), WINDOWS_RUN, retail.sha256_file(WINDOWS_DIFF), os_name="windows")
     derived_sapi, refused_sapi = retail.derive_host_only(sapi_diff(), SAPI_RUN, retail.sha256_file(SAPI_DIFF), os_name="windows")
     assert refused == [] and refused_sapi == [] and derived + derived_sapi == windows_rows() == host.load_expected(ROWS_OF_77), "the file of the rows is the script's output on the diff of each run: rerun `ci_ab_retail.py host-only --os windows --write` on each"
-    key = lambda r: (r["os"], r["category"], r["name"], r["published"])
-    assert not {key(r) for r in host.load_expected(ROWS_OF_77)} & {key(r) for r in host.load_expected(LIVE_ROWS)}, "the published engine is firefox-77: no row of the 77 is in the live file"
+    assert host.load_expected(LIVE_ROWS) == [], "the published engine is firefox-77: the live file declares nothing"
     assert derived == update_rows()
     (row,) = derived
     assert (row["os"], row["category"], row["name"], row["published"], row["candidate"], row["reason"]) == ("windows", "file", UPDATE_VERSION, "present", "absent", "host only")
