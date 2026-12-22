@@ -5138,5 +5138,38 @@
   "fix": "oss-invisible/playwright@bbabaf03ecea684500ce0c468c7262b5276cfb36",
   "pr": "oss-invisible/playwright#739",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_udp_servers_of_the_lab_outlive_a_client_that_left.py::test_a_server_on_asyncio_answers_a_client_after_one_that_left_before_its_answers",
+  "os": [
+   "windows"
+  ],
+  "why_os": "red on the old code on Windows only: Linux never tells an unconnected UDP socket that a datagram it sent found nobody, so no read of it fails and the servers answered there on the old code too",
+  "defect": "the three HTTP/3 servers of the lab (tests/_h3_server.py, tests/_wire_capture.py, tests/_dualstack_services.py) were deaf on Windows after the answers to a client that had closed: the ICMP of an answer that finds nobody fails a later read of the socket with 10054, and the proactor loop of asyncio starts no other read after it; in run 50998861816 (e2e, dualstack, windows, part 6) the site was deaf over IPv6 after the browser of the pass before, and the next one read h3 over IPv4 (ours=h3/4 retail=h3/6)",
+  "fix": "oss-invisible/playwright@7332bca3e3c5fd3069e9c95bd7e26daa957f859e",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_udp_servers_of_the_lab_outlive_a_client_that_left.py::test_no_file_asks_python_for_the_winsock_constant_it_does_not_have",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the line of the lab that kept a UDP socket readable after such an answer asked Python's socket module for SIO_UDP_CONNRESET, which it does not have, behind a hasattr: in four places it never ran, and nothing said so",
+  "fix": "oss-invisible/playwright@7332bca3e3c5fd3069e9c95bd7e26daa957f859e",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_udp_servers_of_the_lab_outlive_a_client_that_left.py::test_the_resolver_trap_hears_a_question_after_a_read_that_failed",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the resolver trap of the lab took the read that fails with 10054 for the end of its socket and ended its thread, so it heard no query of the browser after it, which a test reads as no leak; the TURN server did the same (held by test_the_turn_server_answers_after_a_read_that_failed and test_no_server_of_the_lab_takes_a_failed_read_for_the_end_of_its_socket)",
+  "fix": "oss-invisible/playwright@7332bca3e3c5fd3069e9c95bd7e26daa957f859e",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
  }
 ]
