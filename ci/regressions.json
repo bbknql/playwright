@@ -4489,5 +4489,71 @@
   "fix": "oss-invisible/playwright@78ea35504c8e6942a43388e16d39a6423fa7083b",
   "pr": "oss-invisible/playwright#734",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_geoip_used.py::test_under_xdist_every_worker_keeps_its_own_record_and_the_controller_adds_them_up",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the recorder of what the core asked GitHub (tests/geoip_used.py) wrote ONE file from every process of a run, so under pytest-xdist (and in the e2e runs, which already ran on several processes) the last process to write erased the record of the others and a worker that asked GitHub could leave no trace for scripts/ci_lab_geoip.py verify to read; each worker now keeps its own file (<name>.gwN), the controller adds them up, deletes them and writes missing_workers, and verify is red on a worker that left no record. Red on the recorder as it was (a1cce9c4): the test fails at its assertion that no shared geoip-used.json is left (tests/test_geoip_used.py:78)",
+  "fix": "oss-invisible/playwright@ef622df33ed04275e753b9544723b9d503ae2a0f",
+  "pr": "oss-invisible/playwright#721",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_servers_of_the_dualstack_lab_serve_each_connection_on_a_thread_that_was_already_there.py::test_the_birth_of_a_worker_is_noted_before_the_worker_takes_its_job",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the pool of workers of a lab server (tests/_dualstack_lab.py Workers.run) woke the worker it had just created, and started its thread, before it wrote the note of the birth, so a client that was answered at once could read the notes of the pool before the birth was in them (notes == [] on the unit legs run on four workers, run 50682632093). The note is written first, with the worker still waiting on its event, and the worker is woken after it.",
+  "fix": "oss-invisible/playwright@e79ac56a7f53df4816b8ea6cfc4688fe346d7f7e",
+  "pr": "oss-invisible/playwright#721",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_geoip_used.py::test_a_pytest_that_a_test_starts_is_not_the_run_and_leaves_the_record_of_the_run_alone",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a pytest session that a test starts (the collect-only of test_every_exact_row_collects_its_minimum, the child of the seal test) inherited GEOIP_USED_OUT and registered the recorder of the GeoIP record through tests/conftest.py: as the owner of the record it read, deleted and rewrote the files of the workers of the run, and three of the four workers of the unit legs left no record (run 50682632093). The conftest registers the recorder only when no pytest is running a test around the session (PYTEST_CURRENT_TEST).",
+  "fix": "oss-invisible/playwright@e79ac56a7f53df4816b8ea6cfc4688fe346d7f7e",
+  "pr": "oss-invisible/playwright#721",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_e2e_memory_guard.py::test_the_processes_are_read_without_creating_a_process",
+  "os": [
+   "windows"
+  ],
+  "why_os": "red on the old code on Windows only: the old code read the processes of Windows with a tasklist run, which has no parent and creates a process; on Linux the old code already read /proc without a process and with the parent, so the test is green there on the old code too",
+  "defect": "the guard read the processes of Windows by running `tasklist` for every sample, with a fixed 60 s; on a Windows runner loaded by four pytest workers (one in a long test) the process creation waited past it and test_the_machine_is_read_for_real never reached its assertion (unit run 50687832302, job 156408131354, windows py3.14; the same worker stalled 45-73 s in other tests of the job). The guard reads the processes with one NtQuerySystemInformation call and creates no process.",
+  "fix": "oss-invisible/playwright@f75410cad66aa9ab0e61a0d823b2940afa6da81c",
+  "pr": "oss-invisible/playwright#721",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_e2e_memory_guard.py::test_the_parent_the_name_and_the_memory_of_this_process_are_read_as_the_system_says",
+  "os": [
+   "windows"
+  ],
+  "why_os": "red on the old code on Windows only: the old code read the processes of Windows with a tasklist run, which has no parent and creates a process; on Linux the old code already read /proc without a process and with the parent, so the test is green there on the old code too",
+  "defect": "the read of the processes on Windows gave no parent (tasklist has none), so the processes of a tree could not be found by parent there; the system call gives the parent, the name and the working set, read as the system says.",
+  "fix": "oss-invisible/playwright@f75410cad66aa9ab0e61a0d823b2940afa6da81c",
+  "pr": "oss-invisible/playwright#721",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_e2e_memory_guard.py::test_the_children_of_this_process_are_found_by_parent_on_the_real_machine",
+  "os": [
+   "windows"
+  ],
+  "why_os": "red on the old code on Windows only: the old code read the processes of Windows with a tasklist run, which has no parent and creates a process; on Linux the old code already read /proc without a process and with the parent, so the test is green there on the old code too",
+  "defect": "the read of the processes on Windows gave no parent (tasklist has none), so the children of a process could not be found by parent there; the system call gives the parent and the children of the process are found on the real machine.",
+  "fix": "oss-invisible/playwright@f75410cad66aa9ab0e61a0d823b2940afa6da81c",
+  "pr": "oss-invisible/playwright#721",
+  "added": "2026-12-21"
  }
 ]
