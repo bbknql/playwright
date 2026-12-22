@@ -4656,13 +4656,24 @@
   "added": "2026-12-22"
  },
  {
+  "test": "tests/test_the_version_number_is_the_number_of_the_engine.py::test_the_number_of_this_package_is_the_number_of_the_engine_of_the_core_it_installs",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the number of the package said nothing about the engine it drives (0.64.1 drives firefox-74, and the release that follows it was numbered 0.65.0 with a core of firefox-77), so one install could show two numbers for one engine",
+  "fix": "oss-invisible/playwright@6111fad602d7b61953a5d79728fde56fab31f513",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
   "test": "tests/test_threads_are_counted_as_objects_not_by_number.py::test_no_test_counts_threads_by_their_number",
   "os": [
    "linux",
    "windows"
   ],
   "defect": "two tests of the lab's services counted the threads they started by their number, which the system gives again to a new thread once one ends: a thread of before that ended in between hid three workers of the DNS, and the round was red with 29 == 32 (run 50946332479, job 157274725515); the other way round it hides a thread left alive",
-  "fix": "oss-invisible/playwright@eeae08ee8707461da4da8fa4f507806d469743ad",
+  "fix": "oss-invisible/playwright@8aa53ae58c60061bef3138d12d3a931241cf710b",
   "pr": "oss-invisible/playwright#736",
   "added": "2026-12-22"
  },
@@ -4673,18 +4684,29 @@
    "windows"
   ],
   "defect": "the fixture env of the lab's dual-stack proxies counted the site's threads and ends without waiting for the site to accept the connections its proxies had opened: one the system had completed and the site had not yet taken was counted nowhere, and a connection left open was no error (0 errors where 1 is expected, run 50946332479, job 157274725605)",
-  "fix": "oss-invisible/playwright@5d0497dbcab48f611cef2dc203f0b366fe75b262",
+  "fix": "oss-invisible/playwright@e99bd986276f218ab6e969f5ca1dbfa858b22220",
   "pr": "oss-invisible/playwright#736",
   "added": "2026-12-22"
  },
  {
-  "test": "tests/test_the_version_number_is_the_number_of_the_engine.py::test_the_number_of_this_package_is_the_number_of_the_engine_of_the_core_it_installs",
+  "test": "tests/test_the_resolver_trap_counts_its_own_users.py::test_a_connection_closed_a_moment_ago_is_not_the_socket_that_has_its_port_now",
   "os": [
    "linux",
    "windows"
   ],
-  "defect": "the number of the package said nothing about the engine it drives (0.64.1 drives firefox-74, and the release that follows it was numbered 0.65.0 with a core of firefox-77), so one install could show two numbers for one engine",
-  "fix": "oss-invisible/playwright@6111fad602d7b61953a5d79728fde56fab31f513",
+  "defect": "the resolver trap found the asker of a question over TCP by the number of its port alone: a closed connection (TIME_WAIT, uid 0, inode 0) with that number came first and the question was not counted (run 50951827541, job 157292973730)",
+  "fix": "oss-invisible/playwright@b4eab092bee10a774a4d9561c7f758d318c0b30b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_resolver_trap_counts_its_own_users.py::test_a_question_over_tcp_is_judged_by_its_own_connection",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the resolver trap found the asker of a question over TCP by the number of its port alone: a closed connection (TIME_WAIT, uid 0, inode 0) with that number came first and the question was not counted (run 50951827541, job 157292973730)",
+  "fix": "oss-invisible/playwright@b4eab092bee10a774a4d9561c7f758d318c0b30b",
   "pr": "oss-invisible/playwright#738",
   "added": "2026-12-22"
  }

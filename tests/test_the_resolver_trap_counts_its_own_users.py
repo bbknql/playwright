@@ -7,10 +7,13 @@ the user that owns the socket it came from (/proc/net on Linux) and counts only 
 """
 from __future__ import annotations
 
+import io
 import socket
+import struct
 
 import pytest
 
+import _leaks
 from _doh_servers import QTYPE_A, encode_query
 from _leaks import (Asker, ResolverTrap, descends_from, owner_of_the_peer, row_from_proc_net, uid_from_proc_net,
                     under_a_browser, who_asked)
@@ -22,6 +25,16 @@ UDP_TABLE = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->whe
   120: 0100007F:0035 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 12345 2 0000000000000000 0
   305: 00000000:C350 00000000:0000 07 00000000:00000000 00:00000000 00000000  1001        0 67890 2 0000000000000000 0
 """
+
+#: A row of /proc/net/tcp as the kernel writes it: the two ends, the state, the user, the inode.
+TCP_HEAD = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n"
+TCP_ROW = "  12: 0100007F:%04X 0100007F:%04X %02X 00000000:00000000 00:00000000 00000000 %5d        0 %d 1 0000000000000000 20 4 30 10 -1\n"
+
+
+def _tcp_table(port: int, server: int) -> str:
+    """Three rows with one local port: a connection closed a moment ago (state 6, TIME_WAIT: uid 0 and inode 0), an open one of root to another server, and the one of
+    the user 1001 to ``server``."""
+    return TCP_HEAD + TCP_ROW % (port, 0x1A0B, 6, 0, 0) + TCP_ROW % (port, 0x01BB, 1, 0, 11111) + TCP_ROW % (port, server, 1, 1001, 67890)
 
 
 def _ask(trap: ResolverTrap, name: str):
@@ -190,3 +203,34 @@ def test_the_kernel_names_this_process_as_the_asker_of_its_own_socket():
         assert asker is not None and asker.pid == os.getpid() and asker.uid == os.geteuid() and asker.command != ""
     else:
         assert asker is None
+
+
+# ------------------------------------------------------------------------------------- the row of the connection, not of its number
+def test_a_connection_closed_a_moment_ago_is_not_the_socket_that_has_its_port_now():
+    table = TCP_HEAD + TCP_ROW % (0xC350, 0x1A0B, 6, 0, 0) + TCP_ROW % (0xC350, 0x1F90, 1, 1001, 67890)
+    assert row_from_proc_net(table, 0xC350) == (1001, 67890)
+    assert row_from_proc_net(TCP_HEAD + TCP_ROW % (0xC350, 0x1A0B, 6, 0, 0), 0xC350) is None, "no process holds it: nobody's"
+
+
+def test_of_two_open_connections_with_one_local_port_the_two_ends_tell_which_is_read():
+    table = _tcp_table(0xC350, 0x1F90)
+    client = ("127.0.0.1", 0xC350)
+    assert row_from_proc_net(table, 0xC350, (client, ("127.0.0.1", 0x1F90))) == (1001, 67890)
+    assert row_from_proc_net(table, 0xC350, (client, ("127.0.0.1", 0x01BB))) == (0, 11111)
+    assert row_from_proc_net(table, 0xC350, (client, ("127.0.0.2", 0x1F90))) is None, "the address is a part of the end"
+    assert _leaks.end_in_proc_net("127.0.0.1", 0x35) == "0100007F:0035"
+    assert _leaks.end_in_proc_net("::1", 0x35) == "00000000000000000000000001000000:0035"
+
+
+def test_a_question_over_tcp_is_judged_by_its_own_connection(monkeypatch):
+    """Job 157292973730: the trap found the asker of a question over TCP by the number of its port alone, and a closed connection of root with that number came first in the
+    table: the question of the test was listed as another user's, not counted."""
+    with ResolverTrap(port=0, rewrite_resolv_conf=False, only_uid=1001) as trap:
+        with socket.create_connection(("127.0.0.1", trap.port), timeout=5) as client:
+            monkeypatch.setattr("_leaks.open", lambda *args, **kwargs: io.StringIO(_tcp_table(client.getsockname()[1], trap.port)), raising=False)
+            monkeypatch.setattr("_leaks.pid_of_socket_inode", lambda inode: None)
+            monkeypatch.setattr("_leaks.sys.platform", "linux")
+            question = encode_query("page-t.test", QTYPE_A)
+            client.sendall(struct.pack("!H", len(question)) + question)
+            assert client.recv(2), "the question is answered"
+        assert trap.names() == ["page-t.test"] and trap.foreign == [], trap.describe()
