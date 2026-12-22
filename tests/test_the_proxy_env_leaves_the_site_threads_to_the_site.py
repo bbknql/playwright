@@ -7,12 +7,13 @@ to a site is over therefore can have a site thread that is still finishing when 
 closes or uses it leaves the site thread in ``recv`` until its timeout, and nothing was red. The site now records how each connection ended, and ``env`` waits for the end of the threads (the
 event is the thread ending; ``DEAD_MAN`` only bounds a wait) and is red when one ended by timeout, naming the site, the peer and the proxy.
 
-Three sessions of pytest are run on files written here, with the real fixtures ``sites`` and ``env`` of ``test_dualstack_proxies``:
+Four sessions of pytest are run on files written here, with the real fixtures ``sites`` and ``env`` of ``test_dualstack_proxies``:
 
 * a test's connection to a site is over and the site thread is still finishing (it is held until something joins it): the session passes, and ``env`` is what joined it;
 * a test starts a thread of its own and leaves it alive: the session has one error, the one of ``env`` (nothing was loosened: a thread of the test is still judged);
 * a proxy connects to a site, answers its client with a refusal and keeps the connection to the site open: the session has one error, the one of ``env``, which says the connection ended by
-  timeout and names the proxy (``DEAD_MAN`` is lowered inside that session only, so the timeout is short).
+  timeout and names the proxy (``DEAD_MAN`` is lowered inside that session only, so the timeout is short);
+* the same, with the site not having accepted the connection yet when ``env`` closes (its loop is held until ``env`` waits for the acceptance): the same one error.
 """
 from __future__ import annotations
 
@@ -138,6 +139,33 @@ def test_a_proxy_that_connects_to_a_site_and_refuses_its_client_keeps_the_connec
     assert status == 502 and kept, "the fake proxy was meant to connect and then refuse: status %s, %d sockets kept" % (status, len(kept))
 '''
 
+#: The same connection, with the site not having accepted it yet when ``env`` closes: the loop of the sites is held before it begins the thread of the connection (the system has already completed
+#: it for the proxy), and is let go when ``env`` waits for the acceptance or, at the latest, after ``env`` has looked (requested before it).
+NOT_YET_ACCEPTED = PROXY_KEEPS_THE_CONNECTION.replace('''
+@pytest.mark.parametrize''', '''
+@pytest.fixture
+def held(sites, monkeypatch):
+    release = threading.Event()
+    begin = sites._spawn
+    wait = getattr(sites, "wait_accepted", None)
+
+    def spawn(target, *args):
+        if target.__name__ == "_answer":
+            release.wait(DEAD_MAN)
+        return begin(target, *args)
+
+    def waiting(*args):
+        release.set()
+        return wait(*args)
+
+    monkeypatch.setattr(sites, "_spawn", spawn)
+    monkeypatch.setattr(sites, "wait_accepted", waiting, raising=False)
+    yield release
+    release.set()
+
+
+@pytest.mark.parametrize''').replace("(sites, kept, monkeypatch, env, case):", "(sites, held, kept, monkeypatch, env, case):")
+
 
 def _run(tmp_path: Path, body: str) -> Tuple[str, Dict[str, int]]:
     inner = tmp_path / "test_inner_session.py"
@@ -173,3 +201,9 @@ def test_a_connection_a_proxy_left_open_to_a_site_is_an_error_of_env_that_names_
     output, counts = _run(tmp_path, PROXY_KEEPS_THE_CONNECTION)
     assert counts["errors"] == 1 and counts["failures"] == 0 and counts["tests"] == 1, "a connection a proxy opened to a site and kept open must be exactly one error of env, and the session gave %s; its output:\n%s" % (counts, output)
     assert "ended by timeout" in output and "made by proxy http-0" in output and "tcp4:" in output and "a-refusal-after-the-connection" in output, "the error of env must say the connection ended by timeout, and name the site, the proxy and the case; the output:\n%s" % output
+
+
+def test_a_connection_left_open_that_the_site_has_not_accepted_yet_is_still_an_error_of_env(tmp_path):
+    output, counts = _run(tmp_path, NOT_YET_ACCEPTED)
+    assert counts["errors"] == 1 and counts["failures"] == 0 and counts["tests"] == 1, "a connection left open that the site accepts only while env closes must be exactly one error of env, and the session gave %s; its output:\n%s" % (counts, output)
+    assert "ended by timeout" in output and "made by proxy http-0" in output and "a-refusal-after-the-connection" in output, "the error of env must say the connection ended by timeout, and name the proxy and the case; the output:\n%s" % output
