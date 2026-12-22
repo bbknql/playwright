@@ -4621,5 +4621,16 @@
   "fix": "oss-invisible/playwright@25c6ceb808c9ac1957cae80be4acb8f5aad49b1c",
   "pr": "oss-invisible/playwright#706",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_a_page_is_handed_over_only_when_the_engine_says_it_is_ready.py::test_a_popup_detached_by_the_close_of_its_context_is_not_announced",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a popup still waiting for its first answer was announced with a `page` event while its context was closing: the adoption woke before the context was disposed",
+  "fix": "oss-invisible/playwright@af71aa5a2a526a21dc8ebc6342ff8bb2b2a1d37d",
+  "pr": "oss-invisible/playwright#736",
+  "added": "2026-12-22"
  }
 ]
