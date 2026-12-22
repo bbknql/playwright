@@ -62,13 +62,13 @@ def handlers_that_leave_the_body_unread(source: str) -> List[str]:
         if "do_POST" not in methods:
             continue
         to_read: List[ast.AST] = [methods["do_POST"]]
-        read: Set[int] = set()
+        read: Set[ast.AST] = set()
         reads = False
         while to_read and not reads:
             node = to_read.pop()
-            if id(node) in read:
+            if node in read:
                 continue
-            read.add(id(node))
+            read.add(node)
             for inner in ast.walk(node):
                 if isinstance(inner, ast.Attribute) and inner.attr == "rfile":
                     reads = True
