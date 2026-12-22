@@ -749,6 +749,14 @@ def _tls_server(certificate: Path, key: Path, alpn: Sequence[str]) -> ssl.SSLCon
 
 _HELLO = threading.local()
 
+#: The event of a connection of the site that named itself (its ClientHello was read) and that the client closed before the site had ended the handshake. The two ends do not end a handshake together:
+#: the client's ends when it sends its Finished, the site's when it has read it and OpenSSL has written the session tickets, inside ``do_handshake``. Firefox closes a connection as soon as its own side ends
+#: when an HTTP/3 connection it already has can serve the name (netwerk/protocol/http/nsHttpConnectionMgr.cpp, ``UpdateCoalescingForNewConn``: "graceful close of newConn"), so which of the two the site sees
+#: first is an order nothing guarantees: retail's preconnect to ``pre.test`` left a handshake in five rounds and none in run 50956850522 (job 157309686194, ``ConnectionAbortedError``).
+GIVEN_UP = "given-up"
+#: What the client did to the connection when it went away: it closed it (an end of file) or reset it. A client that goes silent (a timeout) or refuses the site (an alert) did not give it up.
+_CLIENT_WENT_AWAY = (ConnectionError, ssl.SSLEOFError)
+
 
 def _tap_client_hello() -> None:
     """Makes the server name of the ClientHello readable after aioquic has handled a datagram: aioquic keeps none on the server side (the TLS context of a server connection forgets the hello once it has
@@ -841,7 +849,14 @@ class SiteServer:
         tls = self._tls.wrap_socket(connection, server_side=True, do_handshake_on_connect=False)
         track(tls)
         try:
-            tls.do_handshake()
+            try:
+                tls.do_handshake()
+            except _CLIENT_WENT_AWAY as gone:
+                name = getattr(tls, "lab_server_name", None)
+                if name is not None:      # no hello, no name: a bare connection that closes is an accept and nothing else
+                    self._record({"service": self.name, "event": GIVEN_UP, "transport": "tcp", "family": family_of(source), "host": name, "conn": conn, "port": self.port,
+                                  "client": lab.client_of_source(source), "how": type(gone).__name__})
+                raise
             alpn = tls.selected_alpn_protocol() or "http/1.1"
             self._record({"service": self.name, "event": "handshake", "transport": "tcp", "family": family_of(source), "alpn": alpn, "host": getattr(tls, "lab_server_name", ""), "conn": conn,
                           "port": self.port, "client": lab.client_of_source(source)})

@@ -1200,6 +1200,35 @@ def test_a_connection_to_pre_test_with_no_request_is_in_the_record_with_its_orde
     assert accept["seq"] < handshake["seq"], "the order of the events is the order of seq: %s" % mine
 
 
+def test_a_connection_the_client_closes_before_the_site_has_ended_the_handshake_is_a_record_with_its_name(running):
+    """Retail closes the connection of its preconnect the moment its own side of the handshake ends, and the site may not have ended its own yet (run 50956850522, job 157309686194: accept, then
+    ``ConnectionAbortedError``, and no record said that the connection was for ``pre.test``). Here the client sends its hello, sees the site answer and goes away, so the site never ends the handshake."""
+    port = running.ports["site"]
+    before = len(running.records())
+    incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+    client = _context(running.bundle).wrap_bio(incoming, outgoing, server_hostname=services.PRE_HOST)
+    with pytest.raises(ssl.SSLWantReadError):
+        client.do_handshake()
+    with socket.create_connection((LOOP6, port), timeout=DEAD_MAN) as raw:
+        raw.sendall(outgoing.read())
+        assert raw.recv(1), "the site must have read the hello and answered it"
+    _wait_until_ended(lambda: _live_ends(running.services), "the connection the client gave up")
+    mine = [r for r in new_records(running, before) if r["service"] == "site" and r.get("event") and r.get("port") == port]
+    assert [r["event"] for r in mine] == ["accept", "given-up"], "accepted, named by its hello, closed by the client: %s" % mine
+    accept, given_up = mine
+    assert (given_up["conn"], given_up["host"], given_up["family"], given_up["transport"]) == (accept["conn"], services.PRE_HOST, 6, "tcp"), "the record names the connection that was accepted: %s" % mine
+
+
+def test_a_connection_that_closes_with_no_hello_has_no_name_and_is_an_accept_only(running):
+    port = running.ports["site"]
+    before = len(running.records())
+    socket.create_connection((LOOP4, port), timeout=DEAD_MAN).close()
+    assert wait_until(lambda: any(r.get("event") == "accept" for r in new_records(running, before)), DEAD_MAN, lambda: time.sleep(0.05)), new_records(running, before)
+    _wait_until_ended(lambda: _live_ends(running.services), "the bare connection the test closed")
+    mine = [r["event"] for r in new_records(running, before) if r["service"] == "site" and r.get("event")]
+    assert mine == ["accept"], "a connection that never said a name is given up by nobody: %s" % mine
+
+
 def test_a_bare_tcp_connection_is_recorded_when_it_is_accepted(running):
     port = running.ports["site"]
     before = len(running.records())

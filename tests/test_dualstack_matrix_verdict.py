@@ -2183,6 +2183,52 @@ def test_the_preconnect_is_what_the_record_of_the_site_says_of_the_name_only_a_p
     assert m.preconnect_reading(fenced(after=late)) == "none", "what comes after the fence, the real request and its connection, is not what the preconnect did"
 
 
+def given_up(conn: int, host: str) -> Dict[str, Any]:
+    """The record of a connection of the site that named itself and that the client closed before the site had ended the handshake (``services.GIVEN_UP``)."""
+    return {"service": "site", "event": "given-up", "transport": "tcp", "family": 6, "conn": conn, "port": SITE_PORT, "host": host, "how": "ConnectionAbortedError"}
+
+
+def retail_that_gave_its_preconnect_up(named: bool = True) -> m.RunData:
+    """The record of the site of ``cli46/preconnect`` in run 50956850522 (job 157309686194), in its order: the page, the connection of the preconnect, which retail closed before the site had ended the handshake,
+    the fence, the real request over HTTP/3 with a connection of its own. ``named`` False: as that round wrote it, with no record that says the name."""
+    trusted = record([visit("dual")])
+    trusted["tls"] = cells.TLS_RETAIL_CA
+    log = [_accept(1, HOME_SOURCE), _handshake(1, "dual.test"), _request(1, "dual.test"), _accept(2, HOME_SOURCE)] + ([given_up(2, PRE)] if named else [])
+    log += [{"service": "site", "error": "ConnectionAbortedError"}, dict(_request(m.FENCE_VISIT, "dual.test"), transport=m.QUIC_TRANSPORT), _accept(3, HOME_SOURCE),
+            dict(_request(m.REAL_VISIT, PRE), transport=m.QUIC_TRANSPORT), _handshake(3, PRE)]
+    return m.RunData(trusted, site_log=log, dns_log=pre_dns("A", "AAAA", "HTTPS"))
+
+
+def test_a_retail_that_closed_the_connection_of_its_preconnect_before_the_site_ended_the_handshake_made_it():
+    """Retail made the connection and closed it because the page's HTTP/3 connection can serve ``pre.test`` too (Firefox, ``UpdateCoalescingForNewConn``): the site sees the end of that handshake or the close, whichever comes
+    first. The round was red as a broken control ("its preconnect did not happen") and on six rows of ours, for the order of two threads of the lab."""
+    cell = m.cell_by_id("preconnect-http-proxy")
+    ref, retail = cell.ref_family, retail_that_gave_its_preconnect_up()
+    assert m.preconnect_reading(retail.site_log) == "given-up" and [r["conn"] for r in m.accepts_before(retail.site_log, False, m.FENCE_VISIT)] == [2]
+    assert m.control_problems({ref.id: retail}, [ref]) == []
+    assert m.check_preconnect(ours_preconnect(cell.id), retail) is None
+    late = m.check_preconnect(ours_preconnect(cell.id, ahead=0, late=1), retail)
+    assert late is not None and late.signature == "preconnect.pre ours=none retail=handshake", "ours that makes none is the same difference it is against any other round of retail"
+    unnamed = m.control_problems({ref.id: retail_that_gave_its_preconnect_up(named=False)}, [ref])
+    assert any("no connection to pre.test before the fence" in p for p in unnamed), "a connection nothing names is not the preconnect: the control stays broken"
+
+
+def test_ours_that_gives_the_connection_of_its_preconnect_up_is_a_difference_whatever_retail_did():
+    """Ours goes through a proxy, where Firefox joins no connection to another: it keeps the one its preconnect made, so a connection it closes during the handshake is a fault of ours."""
+    cell = m.cell_by_id("preconnect-http-proxy")
+    ours = ours_preconnect(cell.id)
+    ours = m.RunData(ours.record, site_log=[given_up(r["conn"], PRE) if r.get("event") == "handshake" and r.get("host") == PRE else r for r in ours.site_log], proxy_log=ours.proxy_log, doh_log=ours.doh_log)
+    for retail in (retail_preconnect(), retail_that_gave_its_preconnect_up()):
+        found = m.check_preconnect(ours, retail)
+        assert found is not None and found.signature == "preconnect.pre ours=given-up retail=handshake", found
+
+
+def test_a_connection_given_up_that_named_another_host_is_no_attempt_of_the_name_that_is_read():
+    accept = lambda conn, family: {"service": "hint", "event": "accept", "transport": "tcp", "family": family, "conn": conn, "seq": conn}      # noqa: E731
+    gone = {"service": "hint", "event": "given-up", "transport": "tcp", "family": 4, "conn": 1, "host": "other.test", "seq": 3}
+    assert m.attempts([accept(1, 4), accept(2, 6), gone], "hint.test", "hint") == [6]
+
+
 def http_connect(kind: Optional[str], port: int = SITE_PORT, form: str = "connect", command: str = "CONNECT") -> Dict[str, Any]:
     target = {"name": "pre.test", "lit4": str(lab.SITE4), "lit6": str(lab.SITE6), None: None}[kind]
     return {"proxy": "http-v4first", "type": "http", "command": command, "form": form, "target_kind": kind, "target": target, "port": port, "outcome": "ok"}
@@ -2539,10 +2585,10 @@ def test_the_window_of_the_race_is_read_against_the_plain_reference_where_retail
         assert "the retail reading preconnect.reuse was not measured (the retail run %s)" % plain_reference_of(cell).id in none.reference_problems, (cell_id, none.reference_problems)
 
 
-@pytest.mark.parametrize("plain", [False, True], ids=["https", "http"])
-def test_the_real_request_of_the_preconnect_cell_is_a_subresource_of_the_document_that_names_it_and_the_fence_waits_for_the_preconnect(plain, tmp_path, monkeypatch):
+@pytest.mark.parametrize("plain,closed", [(False, False), (True, False), (False, True)], ids=["https", "http", "https-given-up"])
+def test_the_real_request_of_the_preconnect_cell_is_a_subresource_of_the_document_that_names_it_and_the_fence_waits_for_the_preconnect(plain, closed, tmp_path, monkeypatch):
     """A navigation of the tab to ``pre.test`` is of another top-level site, so Firefox gives it a connection of its own and the reuse is never read: the document that has the link stays, and asks for the fence and
-    for ``pre.test`` itself. The fence is asked for after the connection of the preconnect is in the record, never ahead of it."""
+    for ``pre.test`` itself. The fence is asked for after the connection of the preconnect is in the record, never ahead of it; a connection the browser gave up during the handshake (``closed``) is one it made."""
     log, seen = tmp_path / "site.jsonl", []
 
     def wrote(r: Dict[str, Any]) -> None:
@@ -2558,7 +2604,7 @@ def test_the_real_request_of_the_preconnect_cell_is_a_subresource_of_the_documen
 
         def pause(self) -> None:      # the connection of the preconnect arrives after the load
             seen.append("wait")
-            wrote(_accept(2, "a", PLAIN_PORT, "plain") if plain else _handshake(2, PRE))
+            wrote(_accept(2, "a", PLAIN_PORT, "plain") if plain else given_up(2, PRE) if closed else _handshake(2, PRE))
 
         def page_eval(self, code: str) -> Any:
             url = re.search(r'fetch\("([^"]+)"', code).group(1)

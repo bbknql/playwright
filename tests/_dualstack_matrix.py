@@ -1920,6 +1920,9 @@ def readings(record: Dict[str, Any], context: str = cells.DEFAULT_CONTEXT, dests
     return out
 
 
+#: The events of the site's record that say which name a TCP connection is for: its handshake ended, or the client closed it before the site had ended it (``services.GIVEN_UP``, which says why the order of the two is nobody's).
+NAMED_BY = ("handshake", services.GIVEN_UP)
+
 #: The columns a cell that asks the question of HTTP/3 by the families (``Cell.sync``) reports and never judges: the family of the first connection attempt that reached the site for the name, and the families it
 #: attempted at all. Which family is attempted first and whether the other is attempted at all is a race of the resolver and of Happy Eyeballs, not a reading of the page: retail 159, run 49163102015, 15 runs per
 #: system: on Windows the first attempt was IPv4 in 5 of 15 (the A answered and the 25 ms Resolution Delay ended before the AAAA), on Linux IPv6 in 15 of 15; the HTTP/3 visits were IPv6 in 30 of 30.
@@ -1930,11 +1933,11 @@ WON_COLUMN, SYNC_COLUMN = "won.", "sync."
 
 def attempts(site_log: Sequence[Dict[str, Any]], host: str, service: str) -> List[int]:
     """The family of each connection attempt that reached ``service`` (``site`` or ``hint``) for the name ``host``, in the order the server wrote them (``seq``): the ``accept`` of a TCP connection and the ``attempt`` of a
-    QUIC connection, which the server writes when the connection begins, so one that never finishes its handshake, as the loser of a race between the families does not, is in it. The server names a connection only when
-    its handshake ends: a TCP connection whose handshake names ANOTHER host, or a QUIC attempt whose hello names another, is left out; one that never named itself is counted, because the ``hint`` service is the
+    QUIC connection, which the server writes when the connection begins, so one that never finishes its handshake, as the loser of a race between the families does not, is in it. The server names a connection when
+    its handshake ends or the client gives it up (``NAMED_BY``): a TCP connection that names ANOTHER host, or a QUIC attempt whose hello names another, is left out; one that never named itself is counted, because the ``hint`` service is the
     one port (443) at which only the destination of the hint workload is visited (``test_the_only_name_visited_at_the_port_of_the_hint_site_is_the_hint_name``)."""
     rows = sorted((r for r in site_log if r.get("service") == service), key=lambda r: int(r.get("seq", 0)))
-    named = {r.get("conn"): str(r.get("host") or "") for r in rows if r.get("event") == "handshake" and r.get("transport") == "tcp"}
+    named = {r.get("conn"): str(r.get("host") or "") for r in rows if r.get("event") in NAMED_BY and r.get("transport") == "tcp"}
     tried: List[int] = []
     for r in rows:
         if r.get("event") == "accept" and r.get("transport") == "tcp":
@@ -2914,14 +2917,22 @@ def _index_of_visit(site_log: Sequence[Dict[str, Any]], visit: int) -> Optional[
 
 def preconnect_reading(site_log: Sequence[Dict[str, Any]]) -> str:
     """What the site's record says, before the fence, of the name that only a preconnect names (``pre.test``): ``handshake`` (a connection was made and its TLS handshake ended, no request), ``handshake+request``,
-    ``request`` or ``none``; unmeasured when the fence request (the last visit of the page, made after it was loaded) is not in the record: the record is not yet complete. Only what the record holds before the fence is read:
-    the real request that follows it is not the preconnect."""
+    ``given-up`` (a connection was made and named, no other ended its handshake, and the client closed it before the site had ended the handshake), ``request`` or ``none``; unmeasured when the fence request (the last visit
+    of the page, made after it was loaded) is not in the record: the record is not yet complete. Only what the record holds before the fence is read: the real request that follows it is not the preconnect."""
     fence = _index_of_visit(site_log, FENCE_VISIT)
     if fence is None:
         return UNMEASURED
     events = {str(r.get("event")) for r in site_log[:fence] if r.get("host") == services.PRE_HOST}
-    shown = [name for name in ("handshake", "request") if name in events]
+    made = next((name for name in NAMED_BY if name in events), None)
+    shown = [name for name in (made, "request" if "request" in events else None) if name]
     return "+".join(shown) or "none"
+
+
+def retail_preconnect_reading(site_log: Sequence[Dict[str, Any]]) -> str:
+    """The reading of retail run directly in the home, as ours is compared with it: a connection it gave up is one it made. The page's HTTP/3 connection can serve ``pre.test`` too (same address, same certificate), so retail
+    closes the connection of its preconnect the moment its handshake ends, and whether the site saw that end first is not what retail did (``services.GIVEN_UP``). Ours goes through a proxy, where a connection is never
+    joined to another (netwerk/protocol/http/ConnectionEntry.cpp, ``MaybeProcessCoalescingKeys`` returns for ``UsingProxy``): it keeps the one it made, so ours is asked for the handshake that ended (``check_preconnect``)."""
+    return preconnect_reading(site_log).replace(services.GIVEN_UP, "handshake")
 
 
 def plain_scheme(workload: str) -> bool:
@@ -2931,11 +2942,11 @@ def plain_scheme(workload: str) -> bool:
 
 def pre_accepts(site_log: Sequence[Dict[str, Any]], plain: bool, end: Optional[int] = None) -> List[Dict[str, Any]]:
     """The ``accept`` records of the connections made to ``pre.test`` in ``site_log[:end]`` (the whole record when None). ``plain``: every accept of the plain site, which serves no other name. Otherwise the accepts
-    of the site's TCP connections whose handshake (anywhere in the record) names ``pre.test``: an accept has no name yet, only the handshake of its connection (same port and ``conn``) does."""
+    of the site's TCP connections that name ``pre.test`` (anywhere in the record): an accept has no name yet, only the handshake of its connection, or the record that the client gave it up (``NAMED_BY``, same port and ``conn``), does."""
     window = site_log if end is None else site_log[:end]
     if plain:
         return [r for r in window if r.get("service") == "plain" and r.get("event") == "accept"]
-    named = {(r.get("port"), r.get("conn")) for r in site_log if r.get("service") == "site" and r.get("event") == "handshake" and r.get("transport") == "tcp" and r.get("host") == services.PRE_HOST}
+    named = {(r.get("port"), r.get("conn")) for r in site_log if r.get("service") == "site" and r.get("event") in NAMED_BY and r.get("transport") == "tcp" and r.get("host") == services.PRE_HOST}
     return [r for r in window if r.get("service") == "site" and r.get("event") == "accept" and (r.get("port"), r.get("conn")) in named]
 
 
@@ -3021,8 +3032,8 @@ def _same_as_retail(column: str, mine: str, theirs: str) -> Optional[Difference]
 
 
 def check_preconnect(ours: RunData, retail: RunData) -> Optional[Difference]:
-    """The connection the page's ``<link rel="preconnect">`` asks for arrives, or not, as it does for retail (the same page, retail direct)."""
-    mine, theirs = preconnect_reading(ours.site_log), preconnect_reading(retail.site_log)
+    """The connection the page's ``<link rel="preconnect">`` asks for arrives, or not, as it does for retail (the same page, retail direct: ``retail_preconnect_reading``). Ours that gave its connection up is a difference."""
+    mine, theirs = preconnect_reading(ours.site_log), retail_preconnect_reading(retail.site_log)
     if mine == UNMEASURED:
         return _unmeasured("preconnect.pre", theirs)
     return None if mine == theirs else Difference("preconnect.pre", "preconnect.pre ours=%s retail=%s" % (mine, theirs))
@@ -4831,8 +4842,8 @@ def run_preconnect(side: str, raw: Dict[str, Any], site_log: Path) -> Dict[str, 
             return urllib.parse.urlunsplit((scheme, "%s:%d" % (host, port), path, "v=%d" % visit, ""))
 
         def ahead() -> int:
-            own = {"service": "plain", "event": "accept"} if plain else {"service": "site", "event": "handshake", "transport": "tcp", "host": services.PRE_HOST}
-            return sum(1 for r in lab.read_jsonl(site_log) if all(r.get(key) == value for key, value in own.items()))
+            own = {"service": "plain"} if plain else {"service": "site", "transport": "tcp", "host": services.PRE_HOST}
+            return sum(1 for r in lab.read_jsonl(site_log) if r.get("event") in (("accept",) if plain else NAMED_BY) and all(r.get(key) == value for key, value in own.items()))
 
         dual = lab.destination_host("dual")
         opened_before = ahead()
