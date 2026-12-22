@@ -5303,5 +5303,27 @@
   "fix": "oss-invisible/playwright@c42e7b7b96b92253b126917bb28da229ec92fbc7",
   "pr": "oss-invisible/playwright#744",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_both_browsers_of_every_preconnect_run_open_a_second_family_only_when_the_first_one_fails",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cells of the preconnect count connections, and Firefox opens the second family of a name 50 ms after the first when that one is slow: on a slow machine ours made two where the reference makes one, and the round was red (job 157797670658)",
+  "fix": "oss-invisible/playwright@73fd6a11975a1b6b069d7727e1f492045b61127c",
+  "pr": "oss-invisible/playwright#744",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py::test_a_dualstack_job_has_the_time_of_its_work_and_of_the_slowest_downloads_seen",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the limit of a dual-stack job was the time of its work alone: on a runner whose network was slow the downloads before the first test took 718 s of its 900 and GitHub cancelled the job in the middle of a test (job 157797670865)",
+  "fix": "oss-invisible/playwright@73fd6a11975a1b6b069d7727e1f492045b61127c",
+  "pr": "oss-invisible/playwright#744",
+  "added": "2026-12-22"
  }
 ]
