@@ -9,6 +9,7 @@ No sleep: the thread of the wait says when it is about to wait (an Event), the t
 from __future__ import annotations
 
 import threading
+import types
 
 import pytest
 
@@ -38,8 +39,29 @@ def _run_in_a_thread(work, about_to_wait):
     return thread, outcome
 
 
+class _FakeConnection:
+    """The close listeners of a connection, and nothing else of it."""
+
+    def __init__(self):
+        self.listeners = set()
+        self.listening = threading.Event()
+
+    def add_close_listener(self, listener):
+        self.listeners.add(listener)
+        self.listening.set()
+
+    def remove_close_listener(self, listener):
+        self.listeners.discard(listener)
+
+    def end(self):
+        for listener in list(self.listeners):
+            listener()
+
+
 def _bare_page():
-    return object.__new__(PageDispatcher)
+    page = object.__new__(PageDispatcher)
+    page.context = types.SimpleNamespace(browser=types.SimpleNamespace(conn=_FakeConnection()))     # where `page.conn` reads it
+    return page
 
 
 def _frame_of(page):
@@ -62,6 +84,20 @@ def test_a_wait_for_timeout_wakes_when_its_page_is_over_and_raises_target_closed
     thread.join(BOUND_S)
     assert not thread.is_alive(), "waitForTimeout kept sleeping after its page was over"
     assert isinstance(outcome.get("raised"), TargetClosedError), "waitForTimeout of a closed page ended with %r" % (outcome,)
+
+
+def test_a_wait_for_timeout_ends_when_the_connection_does_and_its_page_is_never_announced_closed():
+    """A browser that dies, or a `stop` with the browser still open, announces no page closed: the end of the connection ends the wait."""
+    page = _bare_page()
+    frame = _frame_of(page)
+    about_to_wait = threading.Event()
+    thread, outcome = _run_in_a_thread(lambda: frame.op_wait_for_timeout({"waitTimeout": LONG_WAIT_MS}), about_to_wait)
+    assert page.conn.listening.wait(BOUND_S), "the wait does not listen for the end of the connection"
+    page.conn.end()
+    thread.join(BOUND_S)
+    assert not thread.is_alive(), "waitForTimeout kept sleeping after its connection ended"
+    assert isinstance(outcome.get("raised"), TargetClosedError), "waitForTimeout of a dead connection ended with %r" % (outcome,)
+    assert not page.conn.listeners, "the wait left its listener on the connection"
 
 
 def test_a_wait_for_timeout_on_a_page_that_stays_open_still_waits_its_time_and_returns():
@@ -91,7 +127,6 @@ class _FakeServer:
 
 def _closable_page():
     """A page with the close path of `announce_closed` wired (as the page tests of the close wire it), so the close itself runs."""
-    import types
     page = _bare_page()
     page.server = _FakeServer()
     page.guid = "page@test"
@@ -102,7 +137,7 @@ def _closable_page():
     page._announced_closed = False
     page.disposed = False
     page._detach_listeners = lambda: None
-    page.context = types.SimpleNamespace(browser=types.SimpleNamespace(_page_over=lambda _page: None))
+    page.context = types.SimpleNamespace(browser=types.SimpleNamespace(conn=page.conn, _page_over=lambda _page: None))
     return page
 
 

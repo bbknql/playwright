@@ -5442,10 +5442,21 @@ class PageDispatcher(Dispatcher):
         self._over.set()
 
     def wait_while_open(self, seconds: float) -> None:
-        """Wait `seconds`, unless the page is over first: then raise what any command on a closed page raises, at once. A wait that
-        slept through its page's close would hold its thread, and the client's own close, for the rest of the time."""
-        if self._over.wait(seconds):
-            raise juggler.TargetClosedError("Target page, context or browser has been closed")
+        """Wait `seconds`, unless the page is over or the connection ends first (a browser that dies, or a `stop` without closing it,
+        announces nothing): then raise what any command on a closed page raises, at once. A wait that slept through either would hold its
+        thread, and the client's own close, for the rest of the time."""
+        over = self._over
+
+        def connection_ended() -> None:      # one per waiter: the listeners are a set
+            over.set()
+
+        conn = self.conn
+        conn.add_close_listener(connection_ended)
+        try:
+            if over.wait(seconds):
+                raise juggler.TargetClosedError("Target page, context or browser has been closed")
+        finally:
+            conn.remove_close_listener(connection_ended)
 
     def announce_closed(self) -> None:
         """Tell the client this page is closed, ONCE.
