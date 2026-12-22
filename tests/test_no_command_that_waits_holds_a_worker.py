@@ -299,7 +299,8 @@ def test_no_at_once_handler_reaches_a_wait():
             if sinks:
                 found["%s.%s (%s)" % (cls.__name__, method, handler)] = sinks
     assert not found, (
-        "these commands are answered on a transport worker and can wait; take them out of AT_ONCE (they then answer later) or make them not wait:\n"
+        "these commands are answered on a transport worker and can wait, against the rule of #592 that a command that waits holds no worker; "
+        "take them out of AT_ONCE (they then answer later) or make them not wait:\n"
         + "\n".join("  %s reaches %s" % (name, "; ".join(sinks)) for name, sinks in sorted(found.items())))
 
 
@@ -355,7 +356,10 @@ def no_reply_answered_later(classes: List[type]) -> List[str]:
 def test_every_method_sent_with_no_reply_is_answered_on_the_worker():
     with_one = [cls for cls in _juggler_dispatchers() if set(cls.__dict__.get("METHODS", {})) & dispatcher_module.NO_REPLY_METHODS]
     assert with_one, "no dispatcher has a method sent with no reply: the set or the audit was lost"
-    assert no_reply_answered_later(with_one) == []
+    late = no_reply_answered_later(with_one)
+    assert late == [], (
+        "these methods are sent with no reply and would answer later, against the rule that a message with no reply is answered on the worker "
+        "(NO_REPLY_METHODS); add each to the AT_ONCE of its dispatcher: %s" % late)
 
 
 def test_a_method_sent_with_no_reply_left_out_of_at_once_is_found():
