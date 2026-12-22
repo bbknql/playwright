@@ -559,7 +559,7 @@ def test_step_10_closes_the_partner_tab_only_once_its_noise_is_done(monkeypatch)
 
         def close(self):
             super().close()         # the request of its pagehide, the keep-alive POST, reaches the site: the walk then waits for it on the site's events
-            state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})
+            state.record(0, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})  # the partner page is on O: its pagehide sends to the site, A
 
     tab = Tab(log, O + "/partner/8")
 

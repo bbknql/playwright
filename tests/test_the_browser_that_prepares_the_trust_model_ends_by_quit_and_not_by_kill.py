@@ -2,7 +2,7 @@
 
 THE KNOWN-BAD INPUT. ``prepare_trust_model`` left its ``with CellRetailSession(...)`` without a ``quit``, so ``RetailSession.__exit__`` ended the browser with ``end_session_processes``: ``kill`` of the whole tree and then a wait of
 ``SESSION_END_DEADLINE_S`` (30 s) for the processes of that tree. Every run that prepares a model (the retail and ours cells that start on a new profile, ``trusting_retail_model`` and ``trusting_profile``) paid those 30 s inside
-the launch that ``run_side`` times, because ``started`` is read before ``OPENERS[side]``: the gate-only run 50780337162 read 34-35 s for the retail launch of by-name-socks5-context, gateway-several-addresses(-context) and
+the launch that ``run_side`` timed then, because ``started`` was read before ``OPENERS[side]`` (today ``launch_starts`` reads it between the profile of the run and its browser): the gate-only run 50780337162 read 34-35 s for the retail launch of by-name-socks5-context, gateway-several-addresses(-context) and
 http-525-late on Linux against 7.6-7.8 s on Windows, and a silence of 30.6 s in the DNS log of the double between the first browser (the one of the model) and the second.
 
 What is held, with no browser: the browser of the model is ended by ``quit`` while the session is open, the files are copied after that (the browser writes its databases when it ends), an end with a code other than 0 is

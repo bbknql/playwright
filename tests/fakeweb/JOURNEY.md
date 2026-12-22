@@ -38,7 +38,7 @@ each document the walk left (two after a navigation, one for a closed tab) befor
 is one pages.json `stock_firefox_may_lose` names, the fake server saw the browser close its connection, and the client has heard the end of every other request the server closed) or hung. A
 stock step or load that hung is a broken control, unless it lost its networkidle event (below); one of ours is a fail.
 
-A page left with a navigation sends a beacon and a keepalive POST from its `pagehide`; a page whose tab closes sends only the POST, and the walk tells it so before it closes the
+A page left with a navigation sends a beacon and a keepalive POST from its `pagehide` (it keeps its process because the walk navigates within one site only; the partner site is opened in a tab of its own); a page whose tab closes sends only the POST, and the walk tells it so before it closes the
 tab (`profile_p4.TAB_CLOSES`). Firefox opens the channel of a beacon through the process of the page (`HttpChannelParent::DoAsyncOpen` waits for the background channel of the
 child, `ActorDestroy` fails the open), and that process goes with the tab: the beacon may never be sent, so no walk waits for it. The parent process carries out a keepalive fetch.
 
