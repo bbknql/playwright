@@ -201,6 +201,21 @@ def test_a_traced_walk_is_red_neither_for_the_beacon_of_the_tab_it_closed_nor_fo
     assert [e["n"] for e in site.events] == ["1", "2", "2", "2"], "the page left with a navigation, the closed tab, the page that closed with the context"
 
 
+def test_the_wait_of_the_closed_tab_is_not_ended_by_a_request_another_page_sends_late(site):
+    """The walk counts the request of the tab it closed (the site's origin, n=2), not any request that a `pagehide` sends: here the closed tab sends nothing and another page does."""
+
+    class Late(Page):
+        def closes(self):
+            self.state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})       # reaches the other origin: a page of the site left earlier
+            self.state.record(0, "POST", "/beacon", {"t": ["pagehide"], "n": ["1"]})       # a beacon of a page left earlier
+
+    tab = Late(site, O + "/partner/8")
+    context = Context(Page(site, A + "/article/8"), tab)
+    _tab, cleanup = profile_p4.Journey(context, context.page, A, O).s10_blank_tab()
+    with pytest.raises(profile_p4.StageTimeout, match="the closed tab: 0 of 1"):
+        cleanup()
+
+
 def test_a_walk_still_waits_for_both_requests_of_a_page_it_left_with_a_navigation(site, monkeypatch):
     """The tab that closes sends one request less; the page left with a navigation still has its process, and its beacon is still owed."""
     records = walk(monkeypatch, site, Context(Page(site, A + "/article/2"), Page(site, O + "/partner/8")), left_sends=(2,))

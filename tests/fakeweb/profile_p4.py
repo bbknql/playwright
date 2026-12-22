@@ -47,16 +47,19 @@ NOISE_DONE = "window.__noiseDone === true"
 #: What the walk tells a page before it closes its tab: from its `pagehide` it then sends the keep-alive POST and not the beacon (journey_site.DET_JS, stage 10), so the walk waits
 #: for a request that Firefox does carry out. A beacon is opened through the process of the page (`HttpChannelParent::DoAsyncOpen` waits for the background channel of the child,
 #: and `ActorDestroy` fails the open), and that process goes with the tab: run 50968541217 (Windows, step 10) had the POST after 11 ms and never the beacon. A keep-alive fetch
-#: is carried out by the parent process (`FetchService`). A page left with a navigation keeps its process, and sends both.
+#: is carried out by the parent process (`FetchService`). A page left with a navigation keeps its process, and
+#: sends both: that holds because the walk navigates within one site only (the partner site is opened in a tab of its own).
 TAB_CLOSES = "(window.__tabCloses = true)"
 FIELDS = ["ok", "url", "title", "marker", "cookies", "history_length", "pages", "idle"]
 
 
-def pagehide_requests(walk=None):
-    """How many requests fired from a `pagehide` handler (`/beacon?t=pagehide`) the site has logged so far, in every walk or, with `walk`, in that walk."""
+def pagehide_requests(walk=None, n=None, origin=None):
+    """How many requests fired from a `pagehide` handler (`/beacon?t=pagehide`) the site has logged so far, in every walk or, with `walk`, in that walk; with `n` or `origin` ("A"
+    the site, "O" the other origin), only the requests of that number that reached that origin."""
     with journey_site.STATE.lock:
         return sum(1 for e in journey_site.STATE.events
-                   if e["path"] == "/beacon" and e["id"] == "pagehide" and (walk is None or e["walk"] == walk))
+                   if e["path"] == "/beacon" and e["id"] == "pagehide" and (walk is None or e["walk"] == walk)
+                   and (n is None or e["n"] == n) and (origin is None or e["origin"] == origin))
 
 
 def wait_for_site(predicate, guard_ms):
@@ -67,12 +70,12 @@ def wait_for_site(predicate, guard_ms):
         return bool(state.cond.wait_for(predicate, timeout=guard_ms / 1000.0))
 
 
-def wait_for_pagehide_requests(at_least, guard_ms=HANG_GUARD_MS, what="the pages the walk left", walk=None):
+def wait_for_pagehide_requests(at_least, guard_ms=HANG_GUARD_MS, what="the pages the walk left", walk=None, n=None, origin=None):
     """Returns when the site has logged `at_least` requests fired from a `pagehide` handler (in `walk`, or in every walk), the event the walk waits for. When the hang guard is
     reached first it raises a StageTimeout that says how many came out of how many were expected, and red is what the walk makes of it, never going on."""
-    if not wait_for_site(lambda: pagehide_requests(walk) >= at_least, guard_ms):
+    if not wait_for_site(lambda: pagehide_requests(walk, n, origin) >= at_least, guard_ms):
         raise StageTimeout("the pagehide requests of %s: %d of %d expected reached the site in %g s (hang guard)" % (
-            what, pagehide_requests(walk), at_least, guard_ms / 1000))
+            what, pagehide_requests(walk, n, origin), at_least, guard_ms / 1000))
 
 
 def noisy_documents_left(j, walk):
@@ -425,14 +428,15 @@ class Journey:
         noisy = "noise=0" not in tab.url
 
         def cleanup():
-            before = pagehide_requests()
+            # The POST of the closed tab alone: its page is on the other origin, so its pagehide sends to the site (origin "A"), with n=2. A request another page sends late is not it.
+            before = pagehide_requests(n="2", origin="A")
             self.leave(tab.close, page=tab, closes=True)
             if noisy:
                 # The closed tab's pagehide sends one request, the keep-alive POST (TAB_CLOSES), that reaches the server after close() has returned. The walk goes on to the
                 # next step when the server has it, so it is a request of THIS step: with no wait what the tab sent landed in the next step in most walks and in this one in
                 # some (A/A run 44982522362, Windows seed 6). An event of the site, not a delay; the guard reached is a red step ("cleanup: ...").
                 self.noisy_tabs_closed += 1
-                wait_for_pagehide_requests(before + 1, self.hang_guard_ms, "the closed tab")
+                wait_for_pagehide_requests(before + 1, self.hang_guard_ms, "the closed tab", n="2", origin="A")
             self.extra["pages_after_close"] = len(self.ctx.pages)
 
         return tab, cleanup
