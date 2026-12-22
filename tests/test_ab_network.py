@@ -404,7 +404,7 @@ def test_the_walk_waits_for_what_a_closed_tab_sends_as_it_leaves_so_the_requests
 
     state = journey_site.State()
     monkeypatch.setattr(journey_site, "STATE", state)
-    arrivals = [lambda: state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})]
+    arrivals = [lambda: state.record(0, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})]  # the partner page is on O: its pagehide sends to the site, A
     polls = []
 
     class Looking(threading.Condition):
