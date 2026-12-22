@@ -4665,5 +4665,16 @@
   "fix": "oss-invisible/playwright@eeae08ee8707461da4da8fa4f507806d469743ad",
   "pr": "oss-invisible/playwright#736",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py::test_a_connection_left_open_that_the_site_has_not_accepted_yet_is_still_an_error_of_env",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fixture env of the lab's dual-stack proxies counted the site's threads and ends without waiting for the site to accept the connections its proxies had opened: one the system had completed and the site had not yet taken was counted nowhere, and a connection left open was no error (0 errors where 1 is expected, run 50946332479, job 157274725605)",
+  "fix": "oss-invisible/playwright@5d0497dbcab48f611cef2dc203f0b366fe75b262",
+  "pr": "oss-invisible/playwright#736",
+  "added": "2026-12-22"
  }
 ]
