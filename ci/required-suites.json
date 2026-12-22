@@ -329,7 +329,8 @@
   "tests": [
    "tests/test_fakeweb_p2_e2e.py",
    "tests/test_fakeweb_p4_e2e.py",
-   "tests/test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py"
+   "tests/test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py",
+   "tests/test_sizes_are_counted_as_on_stock_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": false,
@@ -705,6 +706,7 @@
    "tests/test_service_worker_options.py",
    "tests/test_session_transport.py",
    "tests/test_set_input_files_payloads.py",
+   "tests/test_sizes_answer_what_the_wire_carried.py",
    "tests/test_strict_and_force.py",
    "tests/test_the_ab_jobs_build_the_published_set.py",
    "tests/test_the_argument_does_not_rewrite_the_expression.py",
@@ -1180,6 +1182,7 @@
    "tests/test_service_worker_options.py",
    "tests/test_session_transport.py",
    "tests/test_set_input_files_payloads.py",
+   "tests/test_sizes_answer_what_the_wire_carried.py",
    "tests/test_strict_and_force.py",
    "tests/test_the_ab_jobs_build_the_published_set.py",
    "tests/test_the_argument_does_not_rewrite_the_expression.py",

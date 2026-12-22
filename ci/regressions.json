@@ -4577,5 +4577,49 @@
   "fix": "oss-invisible/playwright@a85529f6a3e54e0a88200ff942dad1e591cb7f75",
   "pr": "oss-invisible/playwright#729",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_sizes_answer_what_the_wire_carried.py::test_a_finished_request_answers_the_sizes_the_engine_measured",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "`Request.sizes()` answered a fifth field, `transferSize`, that Playwright's protocol does not have",
+  "fix": "oss-invisible/playwright@25c6ceb808c9ac1957cae80be4acb8f5aad49b1c",
+  "pr": "oss-invisible/playwright#706",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_sizes_answer_what_the_wire_carried.py::test_sizes_asked_before_the_end_answers_the_measure_that_comes_with_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "`Request.sizes()` asked before the request had ended answered at once with Content-Length or 0 for the body, a made-up number, instead of waiting for the end",
+  "fix": "oss-invisible/playwright@25c6ceb808c9ac1957cae80be4acb8f5aad49b1c",
+  "pr": "oss-invisible/playwright#706",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_sizes_answer_what_the_wire_carried.py::test_a_request_that_failed_after_its_response_counts_content_length",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "`Request.sizes()` of a failed request read a Content-Length that is not plain digits (`+7` counted 7) as its body size",
+  "fix": "oss-invisible/playwright@25c6ceb808c9ac1957cae80be4acb8f5aad49b1c",
+  "pr": "oss-invisible/playwright#706",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_sizes_answer_what_the_wire_carried.py::test_what_a_route_overrides_is_what_the_request_counts",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the method, headers and body a route sends a request on with did not reach `sizes()` nor `all_headers()`: both answered those of the original request",
+  "fix": "oss-invisible/playwright@25c6ceb808c9ac1957cae80be4acb8f5aad49b1c",
+  "pr": "oss-invisible/playwright#706",
+  "added": "2026-12-22"
  }
 ]
