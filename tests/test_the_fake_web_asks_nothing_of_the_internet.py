@@ -6,7 +6,9 @@ A fake web that fetched one font, one script or one image from a real host would
 * every ``http(s)://`` written in tests/fakeweb (pages, scripts, the declaration of what stock does) is the loopback, ``localhost``, or the XML namespace of SVG
   (an identifier, never fetched);
 * the servers of the two sites listen on ``127.0.0.1`` unless the caller says otherwise (a container is the caller that does);
-* the four e2e tests of the fake web are in a row of ci/required-suites.json that runs on both systems, so the candidate cannot leave them out.
+* the e2e tests of the fake web are in a row of ci/required-suites.json that runs on both systems, so the candidate cannot leave them out. The same row
+  carries the sizes of a request against stock, which needs Playwright's Firefox as the others; every file of the row stays on the loopback (or on a
+  `.test` name, which no resolver of the internet answers).
 
 Known-bad inputs: a page that loads a script from a real host, a script that fetches a real URL, a server that listens on all interfaces by default.
 """
@@ -73,4 +75,17 @@ def test_the_e2e_tests_of_the_fake_web_are_in_a_row_of_the_required_suites_on_bo
     assert sorted(row["os"]) == ["linux", "windows"] and row["marker"] == "e2e" and row["exact"] is True
     wanted = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").glob("test_fakeweb_*_e2e.py"))
     cell = "tests/test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py"      # the fake web behind a double of a proxy: the same row, it needs Playwright's Firefox as the others
-    assert sorted(row["tests"]) == sorted(wanted + [cell]) and len(wanted) == 2
+    sizes = "tests/test_sizes_are_counted_as_on_stock_e2e.py"      # its own server, not a page of the fake web: here for Playwright's Firefox
+    assert sorted(row["tests"]) == sorted(wanted + [cell, sizes]) and len(wanted) == 2
+
+
+def test_no_e2e_file_of_the_row_names_a_host_of_the_internet_or_listens_on_all_interfaces():
+    rows = json.loads((ROOT / "ci" / "required-suites.json").read_text(encoding="utf-8"))
+    row = next(r for r in rows if r["id"] == "wrapper.e2e.fakeweb")
+    problems = {}
+    for name in row["tests"]:
+        text = (ROOT / name).read_text(encoding="utf-8")
+        found = [h for h in foreign_hosts(text) if not h.endswith(".test")] + re.findall(r"""["']0\.0\.0\.0["']|["']::["']""", text)
+        if found:
+            problems[name] = found
+    assert not problems, "files of the row that leave the loopback: %s" % problems

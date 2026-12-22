@@ -1888,7 +1888,8 @@ def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], conte
 
 
 def measure_host_repeats(tab: Tab, count: int, result: Dict[str, Any], errors: List[str]) -> None:
-    """The ports of ``count`` more connections of the same page, after its gathering (``webrtc_repeats_js``), in ``result["host_repeats"]``."""
+    """The ports of ``count`` more connections of the same page, after its gathering (``webrtc_repeats_js``), in ``result["host_repeats"]``; and the blocks of ports the system keeps at that moment in
+    ``result["host_ports_kept"]`` (``lab.kept_udp_ports``), None when they could not be read."""
     state: Any = None
     _, problem = safe_eval(tab, webrtc_repeats_js(count))
     if problem is None:
@@ -1899,6 +1900,11 @@ def measure_host_repeats(tab: Tab, count: int, result: Dict[str, Any], errors: L
 
         wait_until(repeated, WEBRTC_DEADLINE_S, tab.pause)
     result["host_repeats"] = host_repeats_of(state, count)
+    try:
+        result["host_ports_kept"] = lab.kept_udp_ports()
+    except lab.LabError as failure:
+        result["host_ports_kept"] = None
+        errors.append("webrtc: the ports the system keeps could not be read: %s" % redact(str(failure)))
     said = state.get("error") if isinstance(state, dict) else None
     if any(c["gathering"] != "complete" for c in result["host_repeats"]):
         errors.append("webrtc: the further connections did not all complete their gathering: %s" % redact(str(said or problem or "no word from the page")))

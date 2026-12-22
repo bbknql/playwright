@@ -2825,6 +2825,25 @@ def _decoded_length(data: Optional[str]) -> int:
 _REQUEST_END_LOCK = threading.Lock()
 
 
+def _one_per_cookie(headers: List[Dict]) -> List[Dict]:
+    """The response's headers with one entry for each ``Set-Cookie`` line.
+
+    Gecko hands all of them over as one value, joined by ``\\n``. Playwright
+    documents that ``Set-Cookie`` appears as many times in the array, and as one
+    entry ``sizes()`` missed the bytes of the other names. No other header is
+    split on ``,`` as Playwright's ``parseMultivalueHeaders`` does: the comma is
+    part of the value (``Date``), and splitting counts bytes that were never on
+    the wire."""
+    out: List[Dict] = []
+    for header in headers:
+        if header["name"].lower() != "set-cookie":
+            out.append(header)
+            continue
+        out.extend({"name": header["name"], "value": value.strip()}
+                   for value in header["value"].split("\n"))
+    return out
+
+
 class RequestDispatcher(Dispatcher):
     TYPE = "Request"
     METHODS = {
@@ -2989,7 +3008,8 @@ class ResponseDispatcher(Dispatcher):
     def __init__(self, server, request: RequestDispatcher,
                  params: Dict) -> None:
         self.request = request
-        self._headers = _pack_headers(_headers_array(params.get("headers")))
+        self._headers = _pack_headers(
+            _one_per_cookie(_headers_array(params.get("headers"))))
         self.protocol_version = params.get("protocolVersion") or ""
         self.status_text = params.get("statusText") or ""
         #: The body as the engine measured it, from `Network.requestFinished`;
@@ -3287,13 +3307,13 @@ class _Adoption:
 
     ⛔ THE INVARIANT, which `test_every_order_of_the_events_of_a_popup_gives_one_page_event` proves over EVERY order of attach, frame,
     commit, ready, detach and of the adoption's own steps: a target that was attached and is not a page a caller asked for gives the client
-    EXACTLY ONE `page` event, at its ready or at its disappearance (and its close right after, if it disappeared), unless its context closed
-    first. The adoption never decides alone that a target is lost: every wait it makes looks at `gone`, every command it sends that finds
+    EXACTLY ONE `page` event, at its ready or at its disappearance (and its close right after, if it disappeared), unless its context began to
+    close first. The adoption never decides alone that a target is lost: every wait it makes looks at `gone`, every command it sends that finds
     the session gone ends in the same place as a detach. This replaces four patches of the same race (a detach before the ready, during
     the build, between the build and the wait, and a command answered 'cannot find session').
     """
 
-    __slots__ = ("target_id", "opener", "context_id", "requested", "state", "gone", "page", "session", "trace", "t0", "downloads")
+    __slots__ = ("target_id", "opener", "context_id", "requested", "state", "gone", "gone_before_close", "page", "session", "trace", "t0", "downloads")
 
     #: What the engine says about a target that the trace keeps (the events of its page's birth and of its disappearance).
     TRACED = ("Page.frameAttached", "Page.navigationStarted", "Page.navigationCommitted", "Page.navigationAborted",
@@ -3317,6 +3337,7 @@ class _Adoption:
         self.requested: Optional[bool] = None
         self.state = "attached"
         self.gone = False
+        self.gone_before_close = False
         self.page: Optional["PageDispatcher"] = None
 
     def note(self, what: str) -> None:
@@ -5642,6 +5663,9 @@ class BrowserContextDispatcher(Dispatcher):
         #: cookies and storage are the profile's. It is what a persistent
         #: launch hands back; every other context is a Juggler container.
         self.context_id = context_id
+        #: ⛔ Set by `begin_closing`, the FIRST step of `op_close`, and never cleared: `disposed` comes at the END of the close, and in between the
+        #: engine takes the targets away, so whoever asked `disposed` read a tab of a closing context as a tab that went away by itself.
+        self.closing = False
         # ⛔ THE THREE CHILDREN COME FIRST. `_browser_context.py` resolves all
         # of them with `from_channel` inside its constructor, so a context whose
         # initializer names one that does not exist yet raises before any page.
@@ -5724,6 +5748,11 @@ class BrowserContextDispatcher(Dispatcher):
             self._browser_send("Browser.addBinding", {"name": native, "script": _bindings.remove_script(native, name)})
         handle = DisposableDispatcher(self.server, self, undo)
         return {"disposable": handle.channel}
+
+    @property
+    def closing_or_closed(self) -> bool:
+        """Playwright's `isClosingOrClosed()`: a target lost from this point on is lost with its context."""
+        return self.closing or self.disposed
 
     def released(self) -> None:
         """⛔ THE BROWSER'S LIST LET GO TOO. Every way a context ends passes
@@ -6047,6 +6076,8 @@ class BrowserContextDispatcher(Dispatcher):
         return {"cookies": result.get("cookies") or [], "origins": []}
 
     def op_close(self, params: Dict) -> Any:
+        # ⛔ BEFORE ANYTHING TELLS THE ENGINE: the targets it takes away are seen by the adoption threads while the command is still unanswered.
+        self.browser.begin_closing(self)
         if self.context_id is None:
             # ⛔ THE DEFAULT CONTEXT IS NEVER REMOVED, and closing it closes
             # the browser: that is what upstream does for a persistent context,
@@ -6756,7 +6787,7 @@ class BrowserDispatcher(Dispatcher):
                 # reports no such page either (`_markInitialized`: an error with the context closing is not reported): a popup is
                 # dropped in silence, a page a caller asked for (`newPage`) fails that call with the same error. No warning, no
                 # `handler_errors`.
-                if context is not None and not context.disposed:
+                if context is not None and not context.closing_or_closed:
                     raise
                 self._dropped_with_its_context(adoption, target_id, closed if requested else None)
                 try:
@@ -6775,8 +6806,8 @@ class BrowserDispatcher(Dispatcher):
                 # Gone before it was ready (a download's empty tab, a popup the site closed at once): announced and closed right
                 # after, as Playwright's is.
                 gone = True
-            if gone and not requested and context.disposed:
-                # Its context closed while it waited for a ready that never came: it was never announced and is not now.
+            if gone and not requested and (context.disposed or (context.closing and not adoption.gone_before_close)):
+                # Its context began to close while it waited for a ready that never came: it was never announced and is not now.
                 page.announce_closed()
                 self._dropped_with_its_context(adoption, target_id)
                 return
@@ -6877,6 +6908,18 @@ class BrowserDispatcher(Dispatcher):
                         "engine answered Browser.newPage but never emitted "
                         "Browser.attachedToTarget for it" % (target_id, timeout))
                 self._pages_ready.wait(left)
+
+    def begin_closing(self, context: "BrowserContextDispatcher") -> None:
+        """A context starts to close. Under `_targets_lock`, as `gone` is set: every `gone` that comes from the close is read after this.
+        A target the engine had ALREADY taken away went by itself and is still announced (`_Adoption.gone_before_close`). Only the first
+        call looks: a second close that comes while the first waits for the engine would mark as gone by themselves the targets of the first."""
+        with self._targets_lock:
+            if context.closing:
+                return
+            context.closing = True
+            for a in self._adoptions.values():
+                if a.context_id == context.context_id and a.gone:
+                    a.gone_before_close = True
 
     def end_waits_of(self, context: "BrowserContextDispatcher") -> None:
         """A context is closing: every target of it still on its way to the client is taken away (`gone`, in whichever state it is) and
