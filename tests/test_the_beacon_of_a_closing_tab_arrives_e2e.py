@@ -85,7 +85,7 @@ def test_the_beacon_of_a_closing_tab_arrives_for_one_of_ten_tabs(firefox_binary,
             page.close()
             closed = tab + 1
             expected = "/keepalive?tab=%d" % tab
-            wait_until(lambda: expected in arrived("/keepalive"), DEADLINE, lambda: keeper.wait_for_timeout(50))
+            wait_until(lambda path=expected: path in arrived("/keepalive"), DEADLINE, lambda: keeper.wait_for_timeout(50))
             assert expected in arrived("/keepalive"), "the keepalive POST of closed tab %d never arrived\nevents:\n%s" % (tab, site.timeline.render())
             if arrived("/beacon"):
                 break
