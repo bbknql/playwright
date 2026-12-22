@@ -35,6 +35,18 @@ psutil = pytest.importorskip("psutil")
 _SLEEP = 30
 
 
+@pytest.fixture(autouse=True)
+def _psutil_remembers_no_process_of_another_test():
+    """What a test here finds depends on the processes it starts, never on the ones the tests before it looked at.
+
+    `psutil.process_iter` remembers every process it has listed for as long as this process lives. When the system gives the number of a process that has
+    ended to a new one, psutil 7.2.2 leaves the new one out of ONE listing: it forgets the old process after it has worked out which numbers are new, so the
+    live process is in neither group, and the listing after that has it again. A test that looks twice then saw two processes and killed one, on a machine
+    where another test had listed the number before. Every process of a test here is started before its first listing, so with an empty memory at the start
+    no number it looks at can be an old one."""
+    psutil.process_iter.cache_clear()
+
+
 def _spawn(token) -> subprocess.Popen:
     env = dict(os.environ)
     env.pop(core_process.TOKEN_VAR, None)
