@@ -40,12 +40,47 @@ AT_ONCE_BASELINE = Path(__file__).resolve().parent / "gates" / "at_once_entries.
 
 #: The calls into the core's lifecycle / injected / actions that an AT_ONCE handler may reach, with why. SHRINK-ONLY: the ceiling below only goes down.
 ALLOWED_CORE: Dict[str, str] = {
-    "injected.add_init_script": "records the script and pushes the list in ONE engine command of the parent process (a lock and a send)",
-    "injected.remove_init_script": "removes one script and pushes the list in ONE engine command of the parent process (a lock and a send)",
     "lifecycle.went_to": "records, under the lifecycle's own lock, where a navigation's request went: bookkeeping",
 }
-ALLOWED_CORE_CEILING = 3
+ALLOWED_CORE_CEILING = 1
 
+#: The engine commands an AT_ONCE handler may send and wait for: Juggler answers each from the parent process alone, never after
+#: `_contentMux` (the page's process, which a dialog or a held request stops). Read in the Juggler of firefox-77,
+#: `juggler/protocol/BrowserHandler.js` (BH), `juggler/protocol/PageHandler.js` (PH) and `juggler/TargetRegistry.js` (TR). SHRINK-ONLY.
+ANSWERED_BY_THE_PARENT_ALONE: Dict[str, str] = {
+    # PH:1203 -> the page's network observer, in the parent.
+    "Network.resumeInterceptedRequest": "releases a held request in the parent's network observer",
+    # PH:1207
+    "Network.abortInterceptedRequest": "releases a held request in the parent's network observer",
+    # PH:1211
+    "Network.fulfillInterceptedRequest": "releases a held request in the parent's network observer",
+    # PH:1196
+    "Network.setRequestInterception": "switches the parent's network observer",
+    # BH:214
+    "Browser.setRequestInterception": "sets a flag of the context",
+    # BH:323, TR:2065
+    "Browser.setCookies": "the parent's cookie service",
+    # BH:331, TR:2114
+    "Browser.getCookies": "the parent's cookie service",
+    # BH:327, TR:2110
+    "Browser.clearCookies": "the parent's cookie service",
+    # BH:179, TR:2028
+    "Browser.resetPermissions": "the parent's permission manager",
+    # BH:238, TR:1979 (setForceOffline writes the browsing contexts)
+    "Browser.setOnlineOverride": "writes forceOffline on the browsing contexts, in the parent",
+    # PH:1233, TR:1305-1324 (writes the browsing context)
+    "Page.setEmulatedMedia": "writes the media overrides on the browsing context, in the parent",
+}
+
+#: The engine commands an AT_ONCE handler may WRITE with `send_async` without waiting for the answer on the worker, wherever Juggler
+#: answers them from. SHRINK-ONLY.
+WRITTEN_WITHOUT_WAITING: Dict[str, str] = {
+    # PH:2635 -> TR:1329 waits for `_contentMux`; the handler does not wait for that answer (a thread of its own does).
+    "Page.setInterceptFileChooserDialog": "the file chooser interception: only the write is waited for",
+}
+
+#: The methods of this package that send the command their first argument names: the name is judged where they are called.
+_WRAPPERS = {"send", "send_async", "_browser_send", "_context_send", "_send"}
 _CORE_NAMES = {"lifecycle", "injected", "actions"}
 #: What the walk knows about the objects a handler names: `self.page.x()` is a method of a `PageDispatcher`.
 _RECEIVERS = {"page": "PageDispatcher", "context": "BrowserContextDispatcher", "browser": "BrowserDispatcher",
@@ -147,24 +182,33 @@ def _named_class(name: str) -> Optional[type]:
     return None
 
 
-def reached_waits(cls: type, handler: str) -> Set[str]:
-    """Every wait the closure of `cls.handler` reaches, as a short description with where it was found."""
+def reached_waits(cls: type, handler: str, commands: Optional[Set[Tuple[str, Optional[str], str]]] = None) -> Set[str]:
+    """Every wait the closure of `cls.handler` reaches, as a short description with where it was found. Every engine command it sends is
+    put in `commands` as (how it is sent, its name or None when it is not a literal, where)."""
     found: Set[str] = set()
-    seen: Set[Tuple[int, str]] = set()
+    seen: Set[Tuple[ast.AST, str]] = set()
 
     def walk(node: ast.FunctionDef, owner: Optional[type], defining: Optional[type], where: str, path: str) -> None:
-        key = (id(node), owner.__name__ if owner else "")
+        key = (node, owner.__name__ if owner else "")
         if key in seen:
             return
         seen.add(key)
-        in_call_chain: Set[int] = set()
+        in_call_chain: Set[ast.AST] = set()
+        # A wrapper passes its own parameter on: the name is judged at the call of the wrapper.
+        passed_on = {a.arg for a in node.args.args} if node.name in _WRAPPERS else set()
         for call in [n for n in ast.walk(node) if isinstance(n, ast.Call)]:
             chain = _dotted(call.func)
             probe = call.func
             while isinstance(probe, ast.Attribute):
-                in_call_chain.add(id(probe))
+                in_call_chain.add(probe)
                 probe = probe.value
             here = "%s:%d" % (where, call.lineno)
+            if commands is not None and isinstance(call.func, ast.Attribute) and call.func.attr in _WRAPPERS:
+                first = call.args[0] if call.args else None
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    commands.add((call.func.attr, first.value, here))
+                elif not (isinstance(first, ast.Name) and first.id in passed_on):
+                    commands.add((call.func.attr, None, here))
             if chain is None:
                 # `Event().wait()`: the callee is the result of a call, so only its own name is known.
                 if isinstance(call.func, ast.Attribute) and call.func.attr == "wait":
@@ -212,7 +256,7 @@ def reached_waits(cls: type, handler: str) -> Set[str]:
                         walk(target[0], klass, target[1], "%s.__init__" % chain[0], _path_of(target[1]))
         # A use of the core's objects that is not a call of theirs (handed on, kept in a name) is judged as a whole.
         for attribute in ast.walk(node):
-            if isinstance(attribute, ast.Attribute) and attribute.attr in _CORE_NAMES and id(attribute) not in in_call_chain:
+            if isinstance(attribute, ast.Attribute) and attribute.attr in _CORE_NAMES and attribute not in in_call_chain:
                 found.add("core %s at %s:%d" % (attribute.attr, where, attribute.lineno))
 
     start = _method(cls, handler)
@@ -250,6 +294,23 @@ def sinks_of(cls: type, handler: str, allowed: Optional[Set[str]] = None) -> Lis
                 continue
         out.append(found)
     return out
+
+
+def engine_commands(cls: type, handler: str) -> Set[Tuple[str, Optional[str], str]]:
+    commands: Set[Tuple[str, Optional[str], str]] = set()
+    reached_waits(cls, handler, commands)
+    return commands
+
+
+def unlisted_commands(cls: type, handler: str) -> List[str]:
+    """The engine commands `cls.handler` sends that neither closed list lets through."""
+    out = []
+    for how, name, where in engine_commands(cls, handler):
+        if name is None:
+            out.append("a command whose name is not a literal (%s at %s)" % (how, where))
+        elif name not in ANSWERED_BY_THE_PARENT_ALONE and not (how == "send_async" and name in WRITTEN_WITHOUT_WAITING):
+            out.append("%s (%s at %s)" % (name, how, where))
+    return sorted(out)
 
 
 def _juggler_dispatchers() -> List[type]:
@@ -304,6 +365,28 @@ def test_no_at_once_handler_reaches_a_wait():
         + "\n".join("  %s reaches %s" % (name, "; ".join(sinks)) for name, sinks in sorted(found.items())))
 
 
+def test_every_engine_command_of_an_at_once_handler_is_answered_by_the_parent_alone():
+    found = {}
+    for cls, method, handler, _reason in _entries():
+        if handler:
+            unlisted = unlisted_commands(cls, handler)
+            if unlisted:
+                found["%s.%s (%s)" % (cls.__name__, method, handler)] = unlisted
+    assert not found, (
+        "these commands are answered on a transport worker and send the engine a command that is not known to be answered by the parent "
+        "process alone, against the rule of #592 that a command that waits holds no worker; read in Juggler whether the command waits for "
+        "`_contentMux` (the page's process): if it does, take the entry out of AT_ONCE; if not, add it to ANSWERED_BY_THE_PARENT_ALONE "
+        "with its file and line:\n" + "\n".join("  %s sends %s" % (name, "; ".join(c)) for name, c in sorted(found.items())))
+
+
+def test_each_engine_command_let_through_is_still_sent_and_has_a_reason():
+    sent = {(how, name) for cls, _m, handler, _r in _entries() if handler for how, name, _where in engine_commands(cls, handler)}
+    unused = sorted(set(ANSWERED_BY_THE_PARENT_ALONE) - {name for _how, name in sent})
+    unused += sorted(set(WRITTEN_WITHOUT_WAITING) - {name for how, name in sent if how == "send_async"})
+    assert not unused, "no AT_ONCE handler sends these commands any more, remove them from the closed lists: %s" % unused
+    assert all(why.strip() for why in [*ANSWERED_BY_THE_PARENT_ALONE.values(), *WRITTEN_WITHOUT_WAITING.values()])
+
+
 def test_the_allowed_calls_of_the_core_only_shrink_and_each_is_still_used():
     assert len(ALLOWED_CORE) <= ALLOWED_CORE_CEILING, \
         "ALLOWED_CORE has %d entries and can only shrink (ceiling %d): %s" % (len(ALLOWED_CORE), ALLOWED_CORE_CEILING, sorted(ALLOWED_CORE))
@@ -334,7 +417,7 @@ def test_everything_that_can_wait_answers_later_and_what_is_not_a_method_is_refu
     route = server_module.RouteDispatcher.__new__(server_module.RouteDispatcher)
     for obj, method, later in ((frame, "goto", True), (frame, "click", True), (frame, "evaluateExpression", True),
                                (page, "close", True), (page, "reload", True), (page, "screenshot", True),
-                               (page, "setViewportSize", False), (route, "continue", False), (route, "noSuchMethod", False)):
+                               (page, "setViewportSize", True), (page, "emulateMedia", False), (route, "continue", False), (route, "noSuchMethod", False)):
         assert obj.answers_later(method, {}) is later, "%s.%s: answers_later is %s, expected %s" % (
             obj.TYPE, method, obj.answers_later(method, {}), later)
     for cls in _juggler_dispatchers():
@@ -415,7 +498,8 @@ def test_a_baseline_entry_the_code_no_longer_has_is_refused_and_so_is_one_with_n
 class _Planted(Dispatcher):
     TYPE = "Planted"
     METHODS = {"clean": "op_clean", "nap": "op_nap", "park": "op_park", "bounded": "op_bounded", "dialog": "op_dialog",
-               "deep": "op_deep", "core": "op_core", "late": "op_late", "go": "op_go"}
+               "deep": "op_deep", "core": "op_core", "late": "op_late", "go": "op_go", "resize": "op_resize",
+               "unnamed": "op_unnamed", "waited": "op_waited", "written": "op_written"}
     AT_ONCE = {name: "planted" for name in METHODS}
 
     def op_clean(self, params):
@@ -449,6 +533,18 @@ class _Planted(Dispatcher):
     def op_go(self, params):
         return self.lifecycle.goto("u")
 
+    def op_resize(self, params):
+        self.page.send("Page.setViewportSize", params)
+
+    def op_unnamed(self, params):
+        self.conn.send(params["command"], {})
+
+    def op_waited(self, params):
+        self.conn.send("Page.setInterceptFileChooserDialog", {})
+
+    def op_written(self, params):
+        self.conn.send_async("Page.setInterceptFileChooserDialog", {})
+
 
 def _planted_function():
     import threading
@@ -464,6 +560,18 @@ def test_a_planted_wait_in_an_at_once_handler_is_found(handler, sink):
     assert any(found.startswith(sink) for found in planted), "the walk found %r in %s, expected %s" % (planted, handler, sink)
 
 
+@pytest.mark.parametrize("handler, command", [
+    ("op_resize", "Page.setViewportSize"), ("op_unnamed", "a command whose name is not a literal"),
+    ("op_waited", "Page.setInterceptFileChooserDialog")])
+def test_a_planted_command_that_waits_for_the_page_is_found(handler, command):
+    planted = unlisted_commands(_Planted, handler)
+    assert len(planted) == 1 and planted[0].startswith(command), "the walk found %r in %s, expected %s" % (planted, handler, command)
+
+
+def test_a_command_written_without_waiting_is_let_through():
+    assert unlisted_commands(_Planted, "op_written") == []
+
+
 def test_a_planted_handler_with_no_wait_is_clean():
     assert sinks_of(_Planted, "op_clean") == [], "a handler that waits for nothing was reported: %s" % sinks_of(_Planted, "op_clean")
 
@@ -473,7 +581,7 @@ class _Allowed(Dispatcher):
     METHODS = {"a": "op_a", "b": "op_b"}
 
     def op_a(self, params):
-        self.page.injected.add_init_script("x")
+        self.page.lifecycle.went_to("x")
 
     def op_b(self, params):
         self.page.injected.evaluate_in_caller("main", "1")

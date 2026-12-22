@@ -111,9 +111,6 @@ class DisposableDispatcher(Dispatcher):
 
     TYPE = "Disposable"
     #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
-    AT_ONCE = {
-        "dispose": "runs the undo of an init script or a binding (one engine command, or none) and forgets the handle",
-    }
 
     METHODS = {"dispose": "op_dispose"}
 
@@ -3545,12 +3542,9 @@ class PageDispatcher(Dispatcher):
         "pageErrors": "reads the page's error log: bookkeeping",
         "clearConsoleMessages": "clears a log held here: bookkeeping",
         "clearPageErrors": "clears a log held here: bookkeeping",
-        "updateSubscription": "one engine command of the parent process (file chooser interception), or none",
-        "setViewportSize": "one engine command of the parent process",
+        "updateSubscription": "writes one engine command (the file chooser interception) and does not wait for its answer, or does nothing",
         "emulateMedia": "one engine command of the parent process",
         "setNetworkInterceptionPatterns": "one engine command of the parent process (the interception switch)",
-        "exposeBinding": "one engine command of the parent process (the binding) and a handle",
-        "addInitScript": "records the script and pushes the list in one engine command of the parent process",
     }
 
     METHODS = {
@@ -5729,14 +5723,10 @@ class BrowserContextDispatcher(Dispatcher):
     #: The methods answered on the worker that takes them, each with why (`Dispatcher.AT_ONCE`); every other one of METHODS answers later.
     AT_ONCE = {
         "updateSubscription": "answers nothing: bookkeeping",
-        "addInitScript": "records the script and pushes the list in one engine command of the parent process",
-        "exposeBinding": "one engine command of the parent process (the binding) and a handle",
         "addCookies": "one engine command of the parent process",
         "cookies": "one engine command of the parent process",
         "clearCookies": "one engine command of the parent process",
-        "grantPermissions": "one engine command of the parent process",
         "clearPermissions": "one engine command of the parent process",
-        "setGeolocation": "one engine command of the parent process",
         "setOffline": "one engine command of the parent process",
         "setExtraHTTPHeaders": "refuses at once: not wired",
         "storageState": "one engine command of the parent process (the cookies)",
