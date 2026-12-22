@@ -738,12 +738,14 @@ def returns_cell(cell: matrix.Cell) -> bool:
 
 
 def model_case(world: World, side: str) -> Dict[str, Any]:
-    """The case file of the model of ``side``: the reference ``MODEL_REFERENCE`` for retail, the cell ``MODEL_CELL`` for ours, both with no pref of a case."""
+    """The case file of the model of ``side``: the reference ``MODEL_REFERENCE`` for retail, the cell ``MODEL_CELL`` for ours, both with no pref of a case, the clocks of Happy Eyeballs included: the launch that comes back is given those of its own case."""
     ca = str(world.ca_bundle)
     if side == "retail":
-        return matrix.build_reference_case(MODEL_REFERENCE, world.ports, ca)
-    cell = next(c for c in matrix.cells_catalogue() if c.id == MODEL_CELL)
-    return matrix.build_case(cell, world.ports, ca, str(world.geoip), platform=world.platform)
+        case = matrix.build_reference_case(MODEL_REFERENCE, world.ports, ca)
+    else:
+        case = matrix.build_case(next(c for c in matrix.cells_catalogue() if c.id == MODEL_CELL), world.ports, ca, str(world.geoip), platform=world.platform)
+    del case["clock_prefs"]
+    return case
 
 
 #: The folders the model profile keeps no copy of in the artifact of the report: caches the browser fills while it runs, which are large and say nothing of Nimbus.

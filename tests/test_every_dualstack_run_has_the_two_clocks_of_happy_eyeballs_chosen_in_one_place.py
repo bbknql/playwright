@@ -1,7 +1,7 @@
 """Happy Eyeballs of Firefox 159 has two clocks that let the speed of the machine decide which family wins: the 25 ms it waits for the preferred address and the 50 ms after which it starts the next attempt
 (``third_party/rust/happy-eyeballs/src/lib.rs``:1180-1256, 1564-1572, 1955-2000). On a slow runner the lab's answers miss them and a cell is red for no fault of the browser: ``udp-443-socks5`` (run 51102177148, the AAAA
-23 ms after the A) and ``held-aaaa-cli46`` (run 51112890183: retail's IPv4 attempt was still open when the AAAA arrived 70 ms after it began, so IPv6 started at once and won). Every run of the matrix is given both clocks
-long, ours and retail alike, unless it keeps one and says why (``_dualstack_matrix.clock_choice``)."""
+23 ms after the A) and ``held-aaaa-cli46`` (run 51112890183: retail's IPv4 attempt was still open when the AAAA arrived 70 ms after it began, so IPv6 started at once and won). Every run of the matrix, of ours and of
+retail, is given both clocks long unless it keeps one and says why: the choice follows the road of that run (``_dualstack_matrix.clock_choice``)."""
 import pytest
 
 import _dualstack_latency as latency

@@ -925,7 +925,8 @@ ATTEMPT_DELAY_PREF = "network.http.happy_eyeballs_connection_attempt_delay"
 ONE_ATTEMPT_AT_A_TIME = {ATTEMPT_DELAY_PREF: CLOCK_MS}
 
 #: The two clocks of Happy Eyeballs that would let the speed of the machine decide which family wins (third_party/rust/happy-eyeballs/src/lib.rs:1180-1256, 1564-1572, 1955-2000): the wait for the preferred address
-#: (25 ms) and the start of the next attempt while one is in progress (50 ms). Every run of ours and of retail is given both as long as a run may last, unless it KEEPS one, with the reason here.
+#: (25 ms) and the start of the next attempt while one is in progress (50 ms). Every run of ours and of retail is given both as long as a run may last, unless it KEEPS one, with the reason here: the choice follows the
+#: road of that run, so ours behind a proxy may keep one that its reference, run directly, does not.
 KEPT_SYNC = "the run measures the race between the families: both clocks are what is measured"
 KEPT_HELD = ("the lab sends the answer it holds when the site accepts a connection of the other family, and the browser only opens that connection when its wait for the preferred address has run out: "
              "with a long wait the two would wait for each other")
