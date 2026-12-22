@@ -5127,5 +5127,16 @@
   "fix": "oss-invisible/playwright@bd098d76044af9c5d65a11cea85ea3b6c3ba5712",
   "pr": "oss-invisible/playwright#739",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_real_sites_runner_imports_its_own_package.py::test_ours_is_launched_with_the_viewport_its_context_asks_for",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the pass of ours on the real sites asked for its 1280x720 viewport only after the launch: the seed of a pass may declare a screen that does not hold it, where the package refuses the context since 77.65.0, and the round of the publication was red (run 50996481290, windows, a screen of 1366x768)",
+  "fix": "oss-invisible/playwright@bbabaf03ecea684500ce0c468c7262b5276cfb36",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
  }
 ]
