@@ -5259,5 +5259,16 @@
   "fix": "oss-invisible/core@a4f82350f02cd1fd1b80556634e4342cac018094",
   "pr": "oss-invisible/core#389",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_a_message_sent_with_no_reply_holds_the_next_one.py::test_a_message_with_no_reply_is_answered_on_its_worker_whatever_its_type_declares",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a message sent with no reply that its type did not name in AT_ONCE ran on another thread: its worker closed the turn at once, and the next message of the connection could enter its handler first",
+  "fix": "oss-invisible/playwright@4dc8d5686c07565b5a880c4df0d8b3fa090b7ce1",
+  "pr": "oss-invisible/playwright#743",
+  "added": "2026-12-22"
  }
 ]
