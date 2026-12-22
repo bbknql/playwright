@@ -4533,5 +4533,27 @@
   "fix": "oss-invisible/playwright@e99bd986276f218ab6e969f5ca1dbfa858b22220",
   "pr": "oss-invisible/playwright#736",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_resolver_trap_counts_its_own_users.py::test_a_connection_closed_a_moment_ago_is_not_the_socket_that_has_its_port_now",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the resolver trap found the asker of a question over TCP by the number of its port alone: a closed connection (TIME_WAIT, uid 0, inode 0) with that number came first and the question was not counted (run 50951827541, job 157292973730)",
+  "fix": "oss-invisible/playwright@b4eab092bee10a774a4d9561c7f758d318c0b30b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_resolver_trap_counts_its_own_users.py::test_a_question_over_tcp_is_judged_by_its_own_connection",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the resolver trap found the asker of a question over TCP by the number of its port alone: a closed connection (TIME_WAIT, uid 0, inode 0) with that number came first and the question was not counted (run 50951827541, job 157292973730)",
+  "fix": "oss-invisible/playwright@b4eab092bee10a774a4d9561c7f758d318c0b30b",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
  }
 ]
