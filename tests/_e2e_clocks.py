@@ -58,7 +58,7 @@ RULES = tuple(CLASS)
 
 #: The files that say what is forbidden (their own patterns would be found) and the files of the round after a publication (``net`` is theirs by design).
 SELF = {"_e2e_clocks.py", "test_the_e2e_tests_do_not_wait_on_clocks.py"}
-POST_PUBLICATION = ("test_release_e2e.py", "test_sessions_in_other_pid_namespaces_e2e.py", "test_upgrade_e2e.py")
+POST_PUBLICATION = ("test_release_e2e.py", "test_upgrade_e2e.py")
 #: How processes are counted: the one allowed way.
 COUNTING = {"_processes.py", "_waits.py"}
 

@@ -7,8 +7,7 @@ not collect them, and ``user-install.yml`` (the round after the publication, wee
 * the helper: a file is left out unless the command line names it (as ``path`` or ``path::test``), and only the files of the list are touched;
 * a real collection (``pytest --collect-only``, no browser): ``-m e2e`` over the whole tests directory holds no test of the two files, and naming them
   brings them back; a unit-marked test of the same files is not an e2e test and is not touched;
-* the wiring: ``user-install.yml`` names the release and upgrade files with ``-m e2e`` in its ``install`` job and the namespaces file in its ``pid-namespaces`` job
-  (through the script of the Debian container), no suite of ``ci/required-suites.json`` lists them (a suite that did would be red when
+* the wiring: ``user-install.yml`` names both files with ``-m e2e``, no suite of ``ci/required-suites.json`` lists them (a suite that did would be red when
   they are left out), and no other workflow names them.
 """
 from __future__ import annotations
@@ -48,14 +47,13 @@ def _collect(*args: str) -> str:
 
 
 def test_a_collection_of_the_e2e_that_names_no_file_holds_none_of_the_two():
-    listed = _collect("-k", "release_e2e or upgrade_e2e or pid_namespaces or persistent_profile", "tests")
+    listed = _collect("-k", "release_e2e or upgrade_e2e or persistent_profile", "tests")
     assert "test_persistent_profile_keeps_state.py" in listed, "the selection finds nothing: the check below would pass for no reason\n" + listed[-500:]
-    assert "test_release_e2e" not in listed and "test_upgrade_e2e" not in listed and "pid_namespaces" not in listed, listed
+    assert "test_release_e2e" not in listed and "test_upgrade_e2e" not in listed, listed
 
 
 def test_naming_the_two_files_brings_back_their_e2e_tests_and_only_those():
-    listed = _collect("tests/test_release_e2e.py", "tests/test_upgrade_e2e.py", "tests/test_sessions_in_other_pid_namespaces_e2e.py")
-    assert "test_sessions_in_other_pid_namespaces_e2e.py::test_two_sessions_in_two_pid_namespaces_on_one_tmp_each_keep_their_profile" in listed
+    listed = _collect("tests/test_release_e2e.py", "tests/test_upgrade_e2e.py")
     assert "test_release_e2e.py::test_clean_install_the_way_a_user_does_it" in listed
     assert "test_upgrade_e2e.py::test_upgrading_from_the_previous_release_moves_the_core_too" in listed
     assert "test_every_test_that_installs_from_the_index_has_the_install_deadline" not in listed, "a test with no e2e marker is not collected by -m e2e"
@@ -92,12 +90,6 @@ def test_the_round_after_the_publication_names_both_files_and_nothing_else_does(
     user_install = (ROOT / ".github" / "workflows" / "user-install.yml").read_text(encoding="utf-8")
     runs = re.findall(r"python -m pytest (tests/test_release_e2e\.py tests/test_upgrade_e2e\.py) -m e2e", user_install)
     assert len(runs) == 2, "user-install.yml runs the two files on Linux and on Windows, each named with -m e2e: %r" % runs
-    namespaces = "tests/test_sessions_in_other_pid_namespaces_e2e.py"
-    code = [line for line in user_install.splitlines() if not line.lstrip().startswith("#")]
-    named = [line for line in code if namespaces in line]
-    assert len(named) == 1 and "bash scripts/ci_pid_namespaces_in_debian.sh " + namespaces in named[0], "the file of the PID namespaces is named once, for the script of the container: %r" % named
-    script = (ROOT / "scripts" / "ci_pid_namespaces_in_debian.sh").read_text(encoding="utf-8")
-    assert 'pytest "$test_file" -m e2e' in script and '${1:?' in script, "the script runs the file it is given with -m e2e"
     for name in post.FILES:
         assert (TESTS / name).is_file(), name
     suites = json.loads((ROOT / "ci" / "required-suites.json").read_text(encoding="utf-8"))

@@ -151,6 +151,8 @@ EXCLUDED = {
         (("windows",), "skips on Windows: the decision is the GTK widget's (the core-owned display, the window manager properties of an X root); Windows has its own frame, held by test_popup_geometry_is_the_declared_frame_e2e.py"),
     "tests/test_the_host_gl_probe_runs_only_on_an_undeclared_engine_linux_e2e.py":
         (("windows",), "the GLX probe (gfxtest glx) is a child process of Firefox on GTK; Windows reads the adapter in the parent and has no such process"),
+    "tests/test_the_browser_starts_with_a_home_it_cannot_write_linux_e2e.py":
+        (("windows",), "a home that cannot be written and the XDG folders: the condition of #635 exists on Linux only"),
     "tests/test_the_parent_reads_the_bundle_from_fontconfig_s_cache_linux_e2e.py":
         (("windows",), "wrapper.e2e.fontconfig is linux_only: fontconfig exists only on Linux (DirectWrite opens a font from its path)"),
     "tests/test_no_fontconfig_file_of_the_host_is_opened_and_the_screenshot_draws_the_bundle_linux_e2e.py":
@@ -173,7 +175,7 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.host_floor: needs a Windows host below build 26100 (windows-2022), so it has its own row; Linux has no Windows build"),
 }
 #: Changed by hand, together with the list above: an exclusion is a test the candidate does not run, and it may not be added in silence.
-EXCLUDED_COUNT = 58
+EXCLUDED_COUNT = 59
 
 
 @functools.lru_cache(maxsize=None)

@@ -5248,5 +5248,16 @@
   "fix": "oss-invisible/playwright@a2c71bce0e61563338cec77e636096248099b9d0",
   "pr": "oss-invisible/playwright#741",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_browser_starts_with_a_home_it_cannot_write_linux_e2e.py::test_the_browser_starts_when_the_home_cannot_be_written",
+  "os": [
+   "linux"
+  ],
+  "why_os": "the condition is a home of Linux that cannot be written, and the XDG folders",
+  "defect": "on Linux with a home that cannot be written (a container, a service account) Firefox could not create its data folder under it and every launch ended without a browser",
+  "fix": "oss-invisible/core@a4f82350f02cd1fd1b80556634e4342cac018094",
+  "pr": "oss-invisible/core#389",
+  "added": "2026-12-22"
  }
 ]
