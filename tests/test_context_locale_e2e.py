@@ -762,7 +762,7 @@ def _assert_page_and_service_worker_speak(seen, locale, whose, sw_header_locale=
     if script_defect_gone:
         mismatches.pop("service worker script Accept-Language", None)
         assert False, (
-            "the open defect is gone for the script of the service worker: remove it from the known limit of CHANGELOG 0.65.0 and make this "
+            "the open defect is gone for the script of the service worker: remove it from the known limit of CHANGELOG 77.65.0 and make this "
             "test assert that it agrees. Other differences, if any: %r. Whole readings: service worker %r, page %r, requests for the script %r"
             % (mismatches, seen["sw"], seen["page"], seen["script"]))
     defect_gone = (sw_header_locale not in (None, locale) and _tags(seen["sw"]["header"]) == expected["header"])
@@ -770,7 +770,7 @@ def _assert_page_and_service_worker_speak(seen, locale, whose, sw_header_locale=
         mismatches.pop("service worker Accept-Language", None)
         assert False, (
             "the open defect is gone: the request of the service worker now carries the language of its context. Remove the known limit of "
-            "CHANGELOG 0.65.0 and make this test assert that the page and the worker agree. Other differences, if any: %r. Whole readings: "
+            "CHANGELOG 77.65.0 and make this test assert that the page and the worker agree. Other differences, if any: %r. Whole readings: "
             "service worker %r, page %r, requests for the script %r" % (mismatches, seen["sw"], seen["page"], seen["script"]))
     assert not mismatches, (
         "the page and the service worker of %s do not speak %s alike (the header of the worker is expected in %s, that of the request for "
@@ -780,14 +780,14 @@ def _assert_page_and_service_worker_speak(seen, locale, whose, sw_header_locale=
 
 @pytest.mark.e2e
 def test_a_service_worker_of_a_context_with_its_own_language_reads_in_it_and_its_requests_carry_the_sessions(firefox_binary):
-    """⛔ OPEN DEFECT OF 0.65.0, PINNED. At retail the language is one per profile, so a page and its service worker always agree, in what
+    """⛔ OPEN DEFECT OF 77.65.0, PINNED. At retail the language is one per profile, so a page and its service worker always agree, in what
     they read and in what they ask for. Here the page and the realm of the service worker read de-DE, but the request of the service worker
     carries the Accept-Language of the session: the engine takes the language of a request from the browsing context of the request, and a
     request of a service worker has none. In an it-IT session, a context with ``locale="de-DE"`` registers a service worker; the worker (on a
     message of the page) and the page each read ``navigator.languages``, ``navigator.language``, ``Intl.DateTimeFormat`` and
     ``Intl.NumberFormat`` of their own realm, and each ``fetch`` a path that prints the Accept-Language of the request the server got.
     Expected: the page is de-DE everywhere (readings and header), the worker reads de-DE, and the header of the worker is it-IT and its
-    list (compared by their tags). This is an open defect of 0.65.0 (CHANGELOG, Known limits). The test pins it: it is red if the defect
+    list (compared by their tags). This is an open defect of 77.65.0 (CHANGELOG, Known limits). The test pins it: it is red if the defect
     is gone (then the known limit is removed and the test goes back to asserting that the page and the worker agree), or if any other
     reading differs where none is declared. One assertion collects every difference, so a red run names which road disagrees.
     The request for the script of the service worker (the GET of ``/sw-lang.js`` the registration makes) is read too: it is born in the parent
@@ -851,7 +851,7 @@ def _assert_the_workers_speak(seen, locale, session_locale, whose):
     if _tags(seen["shared"]["header"]) == expected["header"]:
         mismatches.pop("shared worker Accept-Language", None)
         assert False, (
-            "the open defect is gone for the shared worker: remove it from the known limit of CHANGELOG 0.65.0 and make this test assert "
+            "the open defect is gone for the shared worker: remove it from the known limit of CHANGELOG 77.65.0 and make this test assert "
             "that it agrees. Other differences, if any: %r. Whole readings: page %r, dedicated worker %r, shared worker %r"
             % (mismatches, seen["page"], seen["dedicated"], seen["shared"]))
     assert not mismatches, (
@@ -862,7 +862,7 @@ def _assert_the_workers_speak(seen, locale, session_locale, whose):
 
 @pytest.mark.e2e
 def test_the_workers_of_a_context_with_its_own_language_read_in_it_and_the_requests_of_a_shared_worker_carry_the_sessions(firefox_binary):
-    """⛔ OPEN DEFECT OF 0.65.0, PINNED. At retail the language is one per profile, so a page and every worker it starts agree, in what they
+    """⛔ OPEN DEFECT OF 77.65.0, PINNED. At retail the language is one per profile, so a page and every worker it starts agree, in what they
     read and in what they ask for. Here a dedicated worker has the browsing context of its window, and a shared worker has none: the engine
     takes the language of a request from the browsing context of the request, so a request of a shared worker carries the Accept-Language
     of the session. In an it-IT session, a context with ``locale="de-DE"`` starts a dedicated worker and a shared worker of one script; each
@@ -880,7 +880,7 @@ def test_the_workers_of_a_context_with_its_own_language_read_in_it_and_the_reque
 
 @pytest.mark.e2e
 def test_a_service_worker_that_outlives_the_last_page_of_its_context_asks_in_the_sessions_language(firefox_binary):
-    """⛔ OPEN DEFECT OF 0.65.0, PINNED, AND THE ONE THAT STAYS. A service worker asks after the last page of its context has closed. In an
+    """⛔ OPEN DEFECT OF 77.65.0, PINNED, AND THE ONE THAT STAYS. A service worker asks after the last page of its context has closed. In an
     it-IT session, a context with ``locale="de-DE"`` registers a service worker and sends it a message on a MessageChannel; the worker
     confirms at once, then waits until ``clients.matchAll({type: 'window', includeUncontrolled: true})`` lists no window, and only then
     ``fetch``es a path that prints the Accept-Language of the request, with its own ``navigator.languages`` and ``Intl`` locale in the query.
@@ -924,7 +924,7 @@ def test_a_service_worker_that_outlives_the_last_page_of_its_context_asks_in_the
     if _tags(asked["header"]) == de["header"]:
         assert False, (
             "the service worker that outlives the last page of its context now asks in the language of its context: remove this from the "
-            "known limit of CHANGELOG 0.65.0 and make this test assert that it agrees. Other differences, if any: %r. Whole request: %r"
+            "known limit of CHANGELOG 77.65.0 and make this test assert that it agrees. Other differences, if any: %r. Whole request: %r"
             % (mismatches, asked))
     if _tags(asked["header"]) != session_header:
         mismatches["Accept-Language"] = {"seen": asked["header"], "wanted": session_header}

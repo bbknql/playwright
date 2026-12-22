@@ -67,6 +67,12 @@ Supported platforms: **Windows x86_64**, **Linux x86_64**. Linux arm64 is no lon
 
 Then save one of the examples below as `main.py` in `my-project` and run it with `uv run main.py`.
 
+### Version numbers
+
+A version is `<engine>.<package number>.<correction>`. The first number is the engine the package drives: `77.x` drives `firefox-77`, and so does
+every other `invisible-*` package that starts with 77. The second number is the package's own and grows with each release, so it does not start
+again from zero when the engine changes. To stay on one engine, ask for `invisible-playwright>=77,<78`.
+
 ---
 
 ## Usage
