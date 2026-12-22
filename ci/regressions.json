@@ -4621,5 +4621,16 @@
   "fix": "oss-invisible/playwright@25c6ceb808c9ac1957cae80be4acb8f5aad49b1c",
   "pr": "oss-invisible/playwright#706",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_sizes_answer_what_the_wire_carried.py::test_the_response_headers_count_the_bytes_of_the_wire_one_entry_per_cookie",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the `Set-Cookie` lines of a response reached the client as one header joined by newlines, and `sizes()` counted fewer bytes of response headers than were on the wire",
+  "fix": "oss-invisible/playwright@7ec49ef01ea172cb281eb77db5707fb0b31f6bd2",
+  "pr": "oss-invisible/playwright#735",
+  "added": "2026-12-22"
  }
 ]

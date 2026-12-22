@@ -176,3 +176,21 @@ def test_a_post_body_counts_by_its_decoded_bytes(browser):
                                 "protocolVersion": "h2"},
                       post=base64.b64encode(body).decode())
     assert request.response.op_sizes({})["sizes"]["requestBodySize"] == 40
+
+
+def test_the_response_headers_count_the_bytes_of_the_wire_one_entry_per_cookie(browser):
+    """Juggler hands every `Set-Cookie` line over as one value joined by "\\n". The client gets one entry for each, and the size is that of the
+    block the server wrote; the commas of `Date` split nothing."""
+    wire = (b"HTTP/1.1 200 OK\r\n"
+            b"Date: Tue, 22 Dec 2026 10:00:00 GMT\r\n"
+            b"Set-Cookie: a=1; Path=/\r\n"
+            b"Set-Cookie: b=2; Path=/\r\n"
+            b"\r\n")
+    date = {"name": "Date", "value": "Tue, 22 Dec 2026 10:00:00 GMT"}
+    told = [date, {"name": "Set-Cookie", "value": "a=1; Path=/\nb=2; Path=/"}]
+    page = page_of(browser)[1]
+    request = held(page, 1, response=told)
+    end(page, request, {"encodedBodySize": 0})
+    assert request.response.op_raw_response_headers({}) == {"headers": [
+        date, {"name": "Set-Cookie", "value": "a=1; Path=/"}, {"name": "Set-Cookie", "value": "b=2; Path=/"}]}
+    assert request.response.op_sizes({})["sizes"]["responseHeadersSize"] == len(wire)
