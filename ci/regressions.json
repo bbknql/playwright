@@ -4382,35 +4382,35 @@
  {
   "test": "tests/test_ab_oracle.py::test_a_published_core_that_refuses_the_machine_of_a_seed_is_a_problem_with_the_seed_and_not_a_crash",
   "defect": "the bridge asked the published core for the machine of a pin outside any error handling: at 2.25 (seed 2494) the published core 74.88.0 refuses the scale 60/27 ('Windows does not offer the display scale 2.2222222222222223', _fpforge/profile.py:100-110) and the A/B ended in a traceback of the core instead of naming the seed (run 50808685132); a refusal of the core is now a problem with the seed, exit 2 (red on the parent: the test fails with 'the bridge crashed with the core's own error instead of naming the seed')",
-  "fix": "oss-invisible/playwright@5b086533645d0678dbbb865fffce1403547e4952",
+  "fix": "oss-invisible/playwright@dd32fa8eb3f5ea05399dc08977110e72fe645f96",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
  },
  {
   "test": "tests/test_dualstack_cells.py::test_ours_starts_on_a_profile_whose_database_of_roots_the_retail_function_prepared",
   "defect": "the Retail doubles of trusting_fakes had no quit() after 47e2f646 put session.quit() in prepare_trust_model: four tests of tests/test_dualstack_cells.py (this one, test_ours_remote_starts_on_the_profile_that_ours_starts_on, test_the_pages_of_ours_stay_in_new_contexts_of_the_browser_that_owns_the_profile, test_a_model_the_retail_browser_did_not_write_is_a_failed_launch_with_the_words) were red with 'the retail session is not open' (unit 50803662350, job 156810863206); the double now has quit() as RetailSession.quit and this test asserts the model was made by a quit",
-  "fix": "oss-invisible/playwright@a42c0a23605ec900a911ac7044d5b0b34d07ea5a",
+  "fix": "oss-invisible/playwright@f7e1d985535393c7ed3101a0684d4e466c1bf7c9",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
  },
  {
   "test": "tests/test_the_browser_that_prepares_the_trust_model_ends_by_quit_and_not_by_kill.py::test_a_browser_that_ends_by_a_signal_is_an_error_that_says_the_databases_and_the_core_limit",
   "defect": "the retail browser that imports the roots of lab-trust.pem ended with -11 after quit() in the cell proxy-http-v6first (dualstack.linux.4, job 156810863884, run 50803662350) and left no core and no word on cert9.db and key4.db: prepare_trust_model never lifted RLIMIT_CORE, so the cores collection of the tests had nothing to read, and the error said only the code; it lifts the limit now and the error says the state of each database (missing, empty, SQLite integrity_check) and the core limit with kernel.core_pattern",
-  "fix": "oss-invisible/playwright@b07fb62a131cb4eab317df7eeb69478449cab0f8",
+  "fix": "oss-invisible/playwright@cc3e8cd494b52aa197dda76f0d2ce248d8f8259e",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
  },
  {
   "test": "tests/test_the_x_record_of_the_occlusion_test.py::test_the_pointer_in_the_corner_of_the_root_of_the_cover_display_is_outside_a_toplevel_as_tall_as_the_declared_window_is_on_linux",
   "defect": "the occlusion e2e failed on linux with 'arrangement: the pointer is inside the covered window' (run 50820403378, job 156841930797): the private Xvfb of the test had a root of 1920x1080 and the covered X window, the declared maximized window of Windows (outer 1295 against avail 1280 at scale 1.5), was 1920x1127, so the pointer moved to the corner of the root fell inside it; the display of the test has a root of 3840x2160 now (COVER_DISPLAY_SCREEN, a_display_of_its_own takes the screen) and the assertion of the test is unchanged",
-  "fix": "oss-invisible/playwright@a8bc883bdfd2faee05c922108479fcd1351fe225",
+  "fix": "oss-invisible/playwright@5587bc7af9deb914a84ed281bbcf578ac110a94a",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
  },
  {
   "test": "tests/test_the_dualstack_lab_releases_its_answers_by_event_and_declares_the_order_it_kept.py::test_the_a_that_waits_for_the_aaaa_goes_out_when_the_server_is_closed_and_says_so[read-late]",
   "defect": "the test closed the lab DNS right after sending the A question, without waiting for the lab to read it: when the loop of the server read the datagram after the close (a runner under load, run 50820403378 on ubuntu py3.12, 3.13 and 3.14) the question had no record and next() raised StopIteration; the test waits until the lab holds the answer, and the case of a late read (read-late) is red on the old test",
-  "fix": "oss-invisible/playwright@aaeb443f372212dff0ef74ef5c9a9ad2b17b8457",
+  "fix": "oss-invisible/playwright@9345363f3a2f0915f0d6ed2975ecb0bfa137a230",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
  },
@@ -4442,7 +4442,7 @@
    "windows"
   ],
   "defect": "in the dualstack e2e on Linux prepare_trust_model opened a retail Firefox, imported lab-trust.pem and closed it; the retail browser crashed at its end (-11) in about 1 preparation in 100 (runs 50869653072 and 50877991670: the retail browser that imported the roots of lab-trust.pem ended with code -11); on Linux the databases are now made by NSS (certutil) with no browser; the test is red on the old code (no run_certutil, a browser starts) and green on the fix",
-  "fix": "oss-invisible/playwright@6c6e1096b3b1107f418d8ffc6e7c3ee7e695bad0",
+  "fix": "oss-invisible/playwright@b6b7e9edbbcaefb66706bd205918dc0df2e1d78e",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
  },
@@ -4453,7 +4453,7 @@
    "windows"
   ],
   "defect": "the dualstack job runs as root with the hard core limit at 0 on the runner and lift_the_core_limit_of_the_session raised only the soft limit to the hard one (0), so a browser that crashed left no core to read; as root the hard limit is lifted too; the test is red on the old code (setrlimit got (0, 0) and not (-1, -1)) and green on the fix",
-  "fix": "oss-invisible/playwright@6c6e1096b3b1107f418d8ffc6e7c3ee7e695bad0",
+  "fix": "oss-invisible/playwright@b6b7e9edbbcaefb66706bd205918dc0df2e1d78e",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
  },
@@ -4478,5 +4478,16 @@
   "fix": "oss-invisible/playwright@cc2f5b0fa2e55a94a113f03cee6a91d88d2d2f42",
   "pr": "oss-invisible/playwright#732",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_only_an_https_proxy_starts_the_retail_browser_without_the_high_priority_doh_events",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail reference of the lab, Firefox 159 behind an https proxy, hung in some starts by Mozilla bug 2096698 (no answer of the session for 300 s, job 157206447665), so the round was red with no difference of ours; behind an https proxy it now starts with network.trr.high_priority_events false",
+  "fix": "oss-invisible/playwright@78ea35504c8e6942a43388e16d39a6423fa7083b",
+  "pr": "oss-invisible/playwright#734",
+  "added": "2026-12-22"
  }
 ]
