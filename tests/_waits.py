@@ -12,12 +12,19 @@ condition never holds, and it says what it saw on the way, so a red run tells a 
 * :func:`without_end` says which requests began and never ended.
 * :func:`quiet_problem` judges a `networkidle` from the server's own stamps of each request.
 * :func:`spare_processes` is the pool of preallocated content processes retail Firefox keeps (see its docstring).
+* :data:`GESTURE_NEVER_EXPIRES` takes away a clock of the engine itself, for a test that opens a popup with a click.
 """
 from __future__ import annotations
 
 import time
 from collections import Counter
 from typing import Any, Callable, Iterable, List, Optional, Tuple
+
+#: Test-only prefs for a test that opens a popup with a click. A page may open a popup only for 5 s after the PRESS of the mouse
+#: (`dom.user_activation.transient.timeout`; the release does not renew it), and past them the popup blocker of Firefox stops it. A browser
+#: that stands still for longer between the press and the release (5.75 s and 5.94 s, seen on loaded Windows runners) makes no popup at all,
+#: and the test would judge the machine. With 0 the gesture counts until a popup uses it.
+GESTURE_NEVER_EXPIRES = {"dom.user_activation.transient.timeout": 0}
 
 
 class Watch:
