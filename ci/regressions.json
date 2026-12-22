@@ -5338,6 +5338,17 @@
   "added": "2026-12-22"
  },
  {
+  "test": "tests/test_a_page_that_must_come_back_from_the_cache_leaves_by_its_own_navigation.py::test_a_test_that_needs_the_page_back_leaves_it_by_its_own_navigation",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "two tests of the bench asked for a page back from the back-forward cache after leaving it with `goto`: Firefox may refuse the cache for a navigation the parent starts (CanonicalBrowsingContext::AllowedInBFCache, the retail one too), and a round of main was red with nothing wrong in the product (job 157880027513)",
+  "fix": "oss-invisible/playwright@2cb0a53fae1f9e77691173b84c4f7f5f7f632306",
+  "pr": "oss-invisible/playwright#747",
+  "added": "2026-12-22"
+ },
+ {
   "test": "tests/test_every_dualstack_run_has_the_two_clocks_of_happy_eyeballs_chosen_in_one_place.py::test_the_case_of_ours_and_of_retail_carries_the_clocks_into_the_prefs_the_browser_is_given",
   "os": [
    "linux",
