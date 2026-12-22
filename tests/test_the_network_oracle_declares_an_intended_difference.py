@@ -264,8 +264,13 @@ def test_the_a_b_of_the_files_applies_the_declaration_and_the_exit_code_follows(
 # -
 # The file.
 
+#: ci/ab-network-expected.json as it was while the published engine was firefox-74 (byte for byte).
+AAAA_SHIPPED = ROOT / "tests" / "data" / "ab_network_expected_firefox_77.json"
+
+
 def test_the_shipped_file_loads_with_its_format_and_declares_only_the_aaaa_of_the_candidate_against_firefox_74():
-    declared = ab.load_declared()
+    assert ab.load_declared() == [], "the published engine asks the AAAA: the live file declares nothing"
+    declared = ab.load_declared(AAAA_SHIPPED)
     assert [e["id"] for e in declared] == ["the-candidate-asks-the-aaaa-as-retail"], "one entry, the AAAA of the candidate: one more, one less or another id is red"
     (entry,) = declared
     assert entry["os"] == ["linux", "windows"] and entry["published"] == "firefox-74" and entry["candidate_added_type"] == 28
@@ -276,7 +281,7 @@ def test_the_shipped_file_loads_with_its_format_and_declares_only_the_aaaa_of_th
 
 def test_with_the_shipped_file_the_pair_of_the_run_is_red_and_the_journey_still_routes_its_context():
     a, b = the_run()
-    assert compare(a, b, ab.load_declared())["verdict"] == "red", "the shipped declaration does not hide the pair: if the published set sent it again, the A/B would say so"
+    assert compare(a, b, ab.load_declared(AAAA_SHIPPED))["verdict"] == "red", "the shipped declaration does not hide the pair: if the published set sent it again, the A/B would say so"
     # the cause of the pair is in the journey: a context route installed before the first page, and a step that opens a tab of that context
     driver = (ROOT / "tests" / "fakeweb" / "profile_p4.py").read_text(encoding="utf-8")
     drive = driver[driver.index("def drive("):]
