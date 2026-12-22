@@ -47,6 +47,8 @@ pytestmark = pytest.mark.unit
 ROUND = "2026-12-01-window-geometry-r12"
 RUN = "https://github.com/oss-invisible/core/actions/runs/46545487209"
 E2E = ROOT / "tests" / "test_the_maximized_window_frames_and_popups_read_retail_e2e.py"
+# the e2e test is two files (the second holds the window with no viewport, the origins and the persona larger than any runner): its text is read as one
+E2E_WINDOWLESS = ROOT / "tests" / "test_the_windowless_viewport_and_screen_origin_read_retail_e2e.py"
 OFFERED = [[640, 480], [800, 600], [1280, 1024], [1366, 768], [1920, 1080]]
 
 
@@ -377,7 +379,7 @@ def _load_e2e():
 
 
 def test_the_e2e_test_reads_its_rows_from_the_core_and_types_no_cell():
-    source = E2E.read_text(encoding="utf-8")
+    source = E2E.read_text(encoding="utf-8") + E2E_WINDOWLESS.read_text(encoding="utf-8")
     assert "ROWS = retail_cells.table_rows()" in source and source.count('@pytest.mark.parametrize("row", ROWS, ids=retail_cells.case_id)') == 3
     assert "retail_cells.cell_of(row)" in source
     assert "CASES" not in source.replace("BIG_CASES", "") and "RETAIL_PROBE" not in source, "a typed table of the cells is back in the e2e test"

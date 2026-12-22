@@ -33,6 +33,8 @@ pytestmark = pytest.mark.unit
 
 ROUND = "2026-12-01-window-geometry-r12"
 MAXIMIZED_E2E = ROOT / "tests" / "test_the_maximized_window_frames_and_popups_read_retail_e2e.py"
+# the maximized e2e test is two files: its text is read as one
+WINDOWLESS_E2E = ROOT / "tests" / "test_the_windowless_viewport_and_screen_origin_read_retail_e2e.py"
 POPUP_E2E = ROOT / "tests" / "test_a_popup_reads_the_retail_sizes_of_a_maximized_main_window_e2e.py"
 
 
@@ -147,8 +149,9 @@ def test_a_capture_the_formula_does_not_reproduce_is_refused_not_filled_in(tmp_p
 
 
 def test_the_two_e2e_tests_compute_the_expected_values_with_the_formula_and_type_none():
-    for path in (MAXIMIZED_E2E, POPUP_E2E):
-        source = path.read_text(encoding="utf-8")
+    for paths in ((MAXIMIZED_E2E, WINDOWLESS_E2E), (POPUP_E2E,)):
+        path = paths[0]
+        source = "".join(p.read_text(encoding="utf-8") for p in paths)
         assert "import _retail_window_formula as formula" in source and "formula.expected_window(" in source, "%s does not compute the 2560x1440 numbers with the formula" % path.name
         assert "BROKEN CONTROL" not in source and "retail-window-geometry-2560x1440" not in source, "%s reads a capture that does not exist" % path.name
         assert not re.search(r"\b(2576|1408|2062)\b", source), "%s types a number of the 2560x1440 window" % path.name
