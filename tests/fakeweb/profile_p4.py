@@ -44,6 +44,11 @@ BLOCKED = ("image", "media")
 HANG_GUARD_MS = 120000
 #: What a page of the site says once its noise is done (journey_site.DET_JS; at once on a page without noise).
 NOISE_DONE = "window.__noiseDone === true"
+#: What the walk tells a page before it closes its tab: from its `pagehide` it then sends the keep-alive POST and not the beacon (journey_site.DET_JS, stage 10), so the walk waits
+#: for a request that Firefox does carry out. A beacon is opened through the process of the page (`HttpChannelParent::DoAsyncOpen` waits for the background channel of the child,
+#: and `ActorDestroy` fails the open), and that process goes with the tab: run 50968541217 (Windows, step 10) had the POST after 11 ms and never the beacon. A keep-alive fetch
+#: is carried out by the parent process (`FetchService`). A page left with a navigation keeps its process, and sends both.
+TAB_CLOSES = "(window.__tabCloses = true)"
 FIELDS = ["ok", "url", "title", "marker", "cookies", "history_length", "pages", "idle"]
 
 
@@ -71,7 +76,7 @@ def wait_for_pagehide_requests(at_least, guard_ms=HANG_GUARD_MS, what="the pages
 
 
 def noisy_documents_left(j, walk):
-    """How many documents with the noise the walk has left (each sends two requests from its `pagehide`), from the site's own record of `walk`: the HTML answers to a
+    """How many documents with the noise the walk has left, from the site's own record of `walk`: the HTML answers to a
     navigation (`journey_site.NAVIGATION`, status 200, `text/html`, no `noise=0`) minus the pages of the context that are still open on the site."""
     state = journey_site.STATE
     with state.lock:
@@ -83,6 +88,12 @@ def noisy_documents_left(j, walk):
     except Exception:
         still_open = 0
     return max(0, served - still_open)
+
+
+def pagehide_requests_due(j, walk):
+    """How many requests the documents with the noise that the walk has left send from their `pagehide`: two for each one left with a navigation (a beacon and a keep-alive POST),
+    one for each tab the walk closed (the POST: TAB_CLOSES)."""
+    return 2 * noisy_documents_left(j, walk) - j.noisy_tabs_closed
 
 
 def install_route(context):
@@ -235,6 +246,8 @@ def last_request_seen(began):
 class Journey:
     #: The deadline of every wait without a time of its own (HANG_GUARD_MS); a test that makes a hang cheap gives a smaller one.
     hang_guard_ms = HANG_GUARD_MS
+    #: How many tabs with the noise the walk has closed (`pagehide_requests_due`).
+    noisy_tabs_closed = 0
 
     def __init__(self, context, page, a, o, hang_guard_ms=HANG_GUARD_MS):
         self.ctx, self.page, self.a, self.o = context, page, a, o
@@ -269,11 +282,13 @@ class Journey:
         return StageTimeout("%s did not finish in %g s (hang guard) on %s\nlast request the site saw: %s"
                             % (name, self.hang_guard_ms / 1000, self.norm(url) or "a page that is gone", last_request_seen(began)))
 
-    def leave(self, act, page=None):
+    def leave(self, act, page=None, closes=False):
         """The one point from which the walk leaves a page (`page`, default the walk's page): it waits until the page has declared its
-        noise done (NOISE_DONE), then runs `act`, the click, the key, the back or forward, the close that leaves it."""
+        noise done (NOISE_DONE), then runs `act`, the click, the key, the back or forward, the close that leaves it. With `closes`, `act` closes the
+        tab: the page is told so in the same wait, once its noise is done (TAB_CLOSES)."""
         pg = page or self.page
-        self.stage("noise done", lambda: pg.wait_for_function(NOISE_DONE, timeout=self.hang_guard_ms), page=pg)
+        ready = NOISE_DONE + " && " + TAB_CLOSES if closes else NOISE_DONE
+        self.stage("noise done", lambda: pg.wait_for_function(ready, timeout=self.hang_guard_ms), page=pg)
         return act()
 
     def navigate(self, act, what="click", **expect):
@@ -411,12 +426,13 @@ class Journey:
 
         def cleanup():
             before = pagehide_requests()
-            self.leave(tab.close, page=tab)
+            self.leave(tab.close, page=tab, closes=True)
             if noisy:
-                # The closed tab's pagehide sends two requests (a beacon and a keep-alive POST) that reach the server after close() has returned. The walk goes on to the
-                # next step when the server has both, so they are the requests of THIS step: with no wait they landed in the next step in most walks and in this one in
+                # The closed tab's pagehide sends one request, the keep-alive POST (TAB_CLOSES), that reaches the server after close() has returned. The walk goes on to the
+                # next step when the server has it, so it is a request of THIS step: with no wait what the tab sent landed in the next step in most walks and in this one in
                 # some (A/A run 44982522362, Windows seed 6). An event of the site, not a delay; the guard reached is a red step ("cleanup: ...").
-                wait_for_pagehide_requests(before + 2, self.hang_guard_ms, "the closed tab")
+                self.noisy_tabs_closed += 1
+                wait_for_pagehide_requests(before + 1, self.hang_guard_ms, "the closed tab")
             self.extra["pages_after_close"] = len(self.ctx.pages)
 
         return tab, cleanup
@@ -751,10 +767,10 @@ def run_round(j, tracer, round_no, step_log=None):
             out[-1]["ok"] = False
             out[-1]["error"] = "end of the walk: " + first_line(exc)
     if tracer.events is not None:
-        # read once, at the end: a request fired on pagehide reaches the server after its step's own work is done. The walk waits for the event: the site has the two requests
-        # that each document it left sends (`noisy_documents_left`, from the site's own record). The guard reached is red, with how many came out of how many.
+        # read once, at the end: a request fired on pagehide reaches the server after its step's own work is done. The walk waits for the event: the site has the requests
+        # that each document it left sends (`pagehide_requests_due`, from the site's own record). The guard reached is red, with how many came out of how many.
         try:
-            wait_for_pagehide_requests(2 * noisy_documents_left(j, walk), j.hang_guard_ms, "the documents the walk left", walk=walk)
+            wait_for_pagehide_requests(pagehide_requests_due(j, walk), j.hang_guard_ms, "the documents the walk left", walk=walk)
         except StageTimeout as exc:
             if out:
                 out[-1]["ok"] = False
@@ -780,25 +796,31 @@ def drive(browser, origin_a, origin_o, rounds=1, trace=False, client_log=None, s
             page = context.new_page()
             records += run_round(Journey(context, page, origin_a, origin_o, hang_guard_ms), tracer, r, step_log)
         finally:
-            # Every page of the site still open with its noise sends two requests from its pagehide as the context closes it (a beacon and a keep-alive
-            # POST), and they reach the server after close() has returned. The walk returns when the server has them, so they are the requests of the
+            # Every page of the site still open with its noise closes with the context: it is told so first (TAB_CLOSES) and sends one request from its pagehide, the
+            # keep-alive POST, which reaches the server after close() has returned. The walk returns when the server has one for each page, so they are the requests of the
             # last step: with no wait one of them landed after the walk, in the lab's "end" (run 47209890618, Windows seed 2). An event, not a delay.
+            late, leaving = None, 0
             try:
-                leaving = 2 * sum(1 for p in context.pages if p.url.startswith((origin_a, origin_o)) and "noise=0" not in p.url)
+                still_open = [p for p in context.pages if p.url.startswith((origin_a, origin_o)) and "noise=0" not in p.url]
             except Exception:
-                leaving = 0
+                still_open = []
+            for p in still_open:
+                try:
+                    p.wait_for_function(TAB_CLOSES, timeout=hang_guard_ms)
+                    leaving += 1
+                except Exception as exc:        # red and not silent; what such a page sends is not known, so it is not waited for
+                    late = late or StageTimeout("a page could not be told that its tab closes: " + first_line(exc))
             before = pagehide_requests() if leaving else 0
             try:
                 context.close()
             except Exception:
                 leaving = 0
-            late = None
             if leaving:
                 try:
                     wait_for_pagehide_requests(before + leaving, hang_guard_ms, "the pages of the context that closed")
                 except StageTimeout as exc:
-                    late = exc
-        if late is not None and records:        # the guard reached: red, with how many came out of how many (the records are the walk's, in hand only here)
+                    late = late or exc
+        if late is not None and records:        # red, with how many came out of how many or the page that could not be told (the records are the walk's, in hand only here)
             records[-1]["ok"] = False
             records[-1]["error"] = records[-1]["error"] or ("end of the walk: " + first_line(late))
     return records

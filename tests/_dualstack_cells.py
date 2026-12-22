@@ -22,7 +22,7 @@ THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refus
   the ``extra_prefs`` of ours) and recorded in the output; ``declaration``: a value of ``STEALTHFOX_WEBRTC_NETWORK`` for the launch of ours; ``contexts``: more contexts of ours, each with a road of
   its own, its destinations and, when it asks one, a ``webrtc`` gathering on the page of its own road; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
 
-THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok``; ``returned_seconds``, the seconds from the start of the launch to its return, the one reading of the wall clock on each side of it, failed or not; and, when it failed, the class and message of the error: no visit is made), ``contexts_opened`` (``{context name: seconds}``, only when the case has ``contexts``: the seconds ``Opened.new_tab`` took to give the page of that context, read the same way), ``visits_ended`` (a list of ``{context, dest, wall}`` in the order the visits of each destination ended, ``note_visits_ended``: the moments the questions of the machine's resolver are cut at), ``visits`` (context, destination,
+THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok``; ``returned_seconds``, the seconds from the start of the browser of the run, ``launch_starts``, to the return of its launch, failed or not; and, when it failed, the class and message of the error: no visit is made), ``contexts_opened`` (``{context name: seconds}``, only when the case has ``contexts``: the seconds ``Opened.new_tab`` took to give the page of that context, read the same way), ``visits_ended`` (a list of ``{context, dest, wall}`` in the order the visits of each destination ended, ``note_visits_ended``: the moments the questions of the machine's resolver are cut at), ``visits`` (context, destination,
 n, outcome ``ok`` | ``error:<code of the error page>`` (``error:<name of the failure>`` where the tab showed no page) | ``unmeasured``, family, protocol, next hop; and, for a navigation that failed, ``error_page`` (the code) and ``error_name`` (the name), None where the side did not read it), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for), ``exit_udp`` (what the core reports of the UDP of the exit of ours in process, ``exit_udp_record``; None for retail and ours-remote: retail has no core, and the served browser measures in the process of the server, which the run cannot read); ``context_webrtc`` (``{context name: the webrtc of that context}``) only when a context asked for a gathering (its ``webrtc``). A candidate of
 WebRTC is written as type, protocol, family, port, related port and the CLASS of its address: ``mdns`` (a ``.local`` name), ``<client>.lan4`` / ``<client>.lan6`` and ``<router>.wan4`` / ``<router>.wan6`` (the
 addresses of the plan of ``_dualstack_lab``), ``private`` (any other private address), ``other``. The address itself is never written, in the record or in an error (``redact``).
@@ -2147,6 +2147,21 @@ class Opened:
         return self._new_tab(road)
 
 
+#: The key of the case of a run, written by the run and never given (``parse_case`` refuses it), that holds the wall clock (``WALL``) at which the launch of its browser started (``launch_starts``).
+LAUNCH_STARTED = "launch_started_at"
+
+
+def launch_starts(case: Dict[str, Any]) -> None:
+    """The browser of the run starts now: the clock of the launch (``launch.returned_seconds``, the ``timeline``) is read here, after what the lab does first. Every opener calls it once, between the profile of the run and its browser.
+
+    What the lab does first is the profile that trusts its CA (``trusting_retail_model``, ``trusting_profile``): on Windows a retail browser of its own makes the databases and is closed (``prepare_trust_model_by_retail``). The close of a
+    Firefox, retail as much as ours, takes about 30 s in a few runs of a thousand: the shutdown of Glean waits up to 30 s for its uploader (``uploader_shutdown``, third_party/rust/glean-core/src/lib.rs, FIREFOX_159_0_RELEASE; of the
+    2520 retail runs of 15 rounds of 21 and 22 December 2026, 8 lasted 24 s or more above the median of their cell, on Linux always between the phases ``closing`` and ``closed``). Counted in the launch, the close of that other browser was read
+    as a launch of ours that missed the deadline of the measurement of the exit: cell http-525-late, run 50977119429, 47.648 s against 7.639 s of retail, with 31.5 s in which no browser asked the DNS of the lab a name."""
+    phases.phase("browser")
+    case[LAUNCH_STARTED] = WALL()
+
+
 def _extra_prefs_of(prefs: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return dict(prefs) if prefs else None
 
@@ -2168,17 +2183,22 @@ def open_retail(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     prefs.update(retail_road_prefs(case["road"]))
     if case["first_startup"]:
         # A new profile, as every retail run with no model (the trust model), started with ``-first-startup``: no wait for any pref, the first window is the event (Marionette answers once it exists). The rollout pref is read once.
-        session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case), first_startup=True))
+        trust_model = trusting_retail_model(stack, executable, case)
+        launch_starts(case)
+        session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trust_model, first_startup=True))
         opened = Opened(RetailTab(session))
         opened.rollout_at_first_window = read_default_pref(session, heorder.ENABLED_PREF)
         opened.first_startup = read_first_startup(session)
         return opened
     if case["profile_model"] is None:
-        session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case)))
+        trust_model = trusting_retail_model(stack, executable, case)
+        launch_starts(case)
+        session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trust_model))
         return Opened(RetailTab(session))
     # A browser that comes back: the profile is a copy of the model, whose database of roots already trusts the CA of the lab. The tab is handed back once the rollout that the enrollment of the model sets again is in the browser.
     model = Path(case["profile_model"])
     rollout = nimbus.enrolled_pref(model, heorder.ENABLED_PREF)
+    launch_starts(case)
     session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, profile_model=model))
     opened = Opened(RetailTab(session))
     opened.rollout = wait_for_rollout(session, rollout)
@@ -2301,6 +2321,7 @@ def open_ours(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     """The wrapper in process: ``InvisiblePlaywright``, a page of a new context with ``ignore_https_errors``, and a context for each road a case adds. With a ``ca_bundle`` the launch is persistent, on a profile that
     trusts the CA (``trusting_profile``): the root is the browser's, so its own requests trust it too; the pages stay in new contexts of the browser, as they are without a profile."""
     profile = launch_profile(stack, case)
+    launch_starts(case)
     session = ours_session(case, profile)
     browser = ours_browser(session, stack.enter_context(session), profile)
     if case["mark_channel"] and ours_proxy(case["road"]) is not None:
@@ -2327,6 +2348,7 @@ def open_ours_remote(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opene
     from invisible_playwright._juggler import remote as remote_module
 
     profile = trusting_profile(stack, case)
+    launch_starts(case)
     launch_params = remote_module._launch_params
 
     def with_the_profile(*args: Any, **kwargs: Any) -> Dict[str, Any]:
@@ -2350,7 +2372,7 @@ OPENERS = {"retail": open_retail, "ours": open_ours, "ours-remote": open_ours_re
 
 
 def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
-    """Launches the browser of ``side`` and measures; everything it opened is closed when this returns. A launch that fails is ``launch.ok = false`` with the class and message, and no visit. Either way ``launch.returned_seconds`` is the seconds from the start of the launch to its return, and ``measure_tabs`` writes ``contexts_opened`` (judged by ``_dualstack_deadlines``, never here)."""
+    """Launches the browser of ``side`` and measures; everything it opened is closed when this returns. A launch that fails is ``launch.ok = false`` with the class and message, and no visit. Either way ``launch.returned_seconds`` is the seconds from the start of the browser of the run (``launch_starts``: what the lab does first is not in them) to the return of its launch, and ``measure_tabs`` writes ``contexts_opened`` (judged by ``_dualstack_deadlines``, never here)."""
     record["prefs_that_differ"] = side_prefs(side, case)
     record["road"] = road_record(case["road"])
     record["declaration"] = case["declaration"]
@@ -2365,13 +2387,13 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
             before = records_waited_for(waiting) if waiting else 0      # counted before the browser starts: only a record that arrives after counts
             refusing = case["wait_for_refusal"]
             refusal_before = (records_waited_for(refusing["refused"]), records_waited_for(refusing["mark"]), records_waited_for(refusing["questions"])) if refusing else (0, 0, 0)
-            started = WALL()
+            case[LAUNCH_STARTED] = WALL()      # the opener reads it again when its browser starts, after what the lab does first (``launch_starts``): this one is of an opener that failed before
             try:
                 opened = OPENERS[side](stack, case)
             except Exception as failure:      # noqa: BLE001  a refusal of the core, a missing binary, a road the side cannot be given: the cell says so and measures nothing
-                record["launch"] = {"ok": False, "error": error_of(failure), "returned_seconds": round(WALL() - started, 3)}
+                record["launch"] = {"ok": False, "error": error_of(failure), "returned_seconds": round(WALL() - case[LAUNCH_STARTED], 3)}
                 return
-            returned = WALL()      # the one reading of the end of the launch: ``returned_seconds`` and the timeline have it
+            started, returned = case[LAUNCH_STARTED], WALL()      # the one reading of the end of the launch: ``returned_seconds`` and the timeline have it
             record["launch"] = {"ok": True, "error": None, "returned_seconds": round(returned - started, 3)}
             record["exit_udp"] = opened.exit_udp
             if side == "retail":      # registered after the session entered the stack, so it runs before the session ends its tree: the browser is closed as a user closes it, and the tree only if it did not close
