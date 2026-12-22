@@ -42,7 +42,7 @@ Outcomes are judged, never seconds. The timestamps are the order of events (a re
 ``GUARD_S``, the deadline of "a DoH tunnel exists on that proxy since the context was made": a deadline on an event, not a pause. When it passes the cell navigates anyway and judges what it finds; a red that comes
 after an expired guard is named NOT WARMED WITHIN THE GUARD.
 
-The reference. Retail Firefox 159 here has TRR in mode 3 (DoH only, to the provider of the lab) behind the same double, so the cell is a test of the mechanism (where the DoH connection of a road is born), not of the default settings of a retail user.
+The reference. Retail Firefox 159 here has TRR in mode 3 (DoH only, to the provider of the lab) behind the same double, so the cell is a test of the mechanism (where the DoH connection of a road is born), not of the default settings of a retail user. Behind the https proxy this reference starts with ``network.trr.high_priority_events`` false (``_dualstack_cells.RETAIL_HTTPS_PROXY_PREF``): Firefox 159 hangs there by Mozilla bug 2096698, which our engine does not have.
 
 The exit. Ours is given no zone and no language: the core discovers where it leaves from through the proxy, as in production. The proxies of ours end the CONNECT of an echo name or literal the core asks (``echo_hosts`` of the
 dual-stack services) at the echoes of the lab on loopback, which answer the public address the lab declares (``_lab_egress.LAB_EGRESS_IP``, mapped to New York and en-US by the lab's GeoIP database); the core is given the authorities

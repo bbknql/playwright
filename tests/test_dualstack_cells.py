@@ -147,6 +147,53 @@ def test_the_retail_browser_is_given_the_road_by_its_prefs():
         cells.retail_road_prefs({"kind": "http", "host": "px.test", "port": 8, "user": "u", "password": "p"})
 
 
+def test_only_an_https_proxy_starts_the_retail_browser_without_the_high_priority_doh_events():
+    pref = "network.trr.high_priority_events"
+    assert cells.retail_road_prefs({"kind": "https", "host": "px.test", "port": 10})[pref] is False, "retail 159 hangs behind an https proxy with this pref on (Mozilla bug 2096698)"
+    for road in ({"kind": "direct"}, *({"kind": kind, "host": "px.test", "port": 9} for kind in ("http", "socks5", "socks4"))):
+        assert pref not in cells.retail_road_prefs(road), "%s: the pref is for the https proxy alone" % road["kind"]
+
+
+def _why_the_retail_pref_cannot_stay(github: Path):
+    """Each line of the yml files under ``github`` (workflows and actions) that downloads a retail Firefox (``firefox_build.py fetch``) and either has the fix of Mozilla bug 2096698 or has no written version; None when none downloads one."""
+    found, problems = 0, []
+    for path in sorted(list(github.rglob("*.yml")) + list(github.rglob("*.yaml"))):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if "firefox_build.py fetch" not in line:
+                continue
+            found += 1
+            where = "%s:%d: %s" % (path.relative_to(github).as_posix(), number, line.strip())
+            version = re.search(r"--version[ =]+[\"']?(\d+)(?:\.\d+)*[\"']?(?:\s|$)", line)
+            if version is None:
+                problems.append("no written version, so the end of the pref cannot be seen: " + where)
+            elif int(version.group(1)) >= cells.RETAIL_HTTPS_PROXY_PREF_FIXED_IN:
+                problems.append("the retail Firefox has the fix of Mozilla bug 2096698, remove RETAIL_HTTPS_PROXY_PREF from tests/_dualstack_cells.py and these tests: " + where)
+    return problems if found else None
+
+
+_GITHUB = Path(__file__).resolve().parent.parent / ".github"
+
+
+def test_the_retail_pref_of_the_https_proxy_ends_with_the_firefox_that_has_the_fix():
+    """The retail Firefox is the one the workflows and the actions download: when one of them is at least the version with Mozilla's fix, the pref and its constants are to be removed."""
+    assert _why_the_retail_pref_cannot_stay(_GITHUB) == []
+
+
+@pytest.mark.parametrize("name, old, new", [
+    ("actions/retail-firefox/action.yml", "--version 159.0", "--version 163.0"),
+    ("workflows/e2e.yml", "--version 159.0", "--version 163.0"),
+    ("actions/retail-firefox/action.yml", "--version 159.0", '--version "$RETAIL_VERSION"'),
+], ids=["action-163", "workflow-163", "action-variable"])
+def test_the_end_of_the_retail_pref_is_seen_in_each_place_that_downloads_the_retail_firefox(tmp_path, name, old, new):
+    copy = tmp_path / ".github"
+    shutil.copytree(_GITHUB, copy)
+    text = (copy / name).read_text(encoding="utf-8")
+    assert old in text, "%s no longer downloads the retail Firefox this way" % name
+    (copy / name).write_text(text.replace(old, new, 1), encoding="utf-8")
+    problems = _why_the_retail_pref_cannot_stay(copy)
+    assert len(problems) == 1 and problems[0].split(": ", 2)[1].startswith(name + ":"), problems
+
+
 def test_the_output_never_says_the_credentials_of_a_road():
     road = {"kind": "socks5", "host": "px.test", "port": 7, "user": "someone", "password": "secret"}
     assert cells.road_record(road) == {"kind": "socks5", "host": "px.test", "port": 7}

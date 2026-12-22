@@ -623,6 +623,13 @@ def ours_proxy(road: Dict[str, Any]) -> Optional[Dict[str, str]]:
     return out
 
 
+#: Behind an https proxy the retail browser starts with this pref false: Mozilla bug 2096698, fixed in Firefox 163 (commit e5b9ba5e761a571d5bfccf62d5c3d6b603119edf). The end of the TLS handshake of the DoH connection waits in the
+#: normal queue of the socket thread while the forced reads of that connection queue again at a higher priority, so the thread spins and the browser stops answering (hunt run 50930045446: 58 starts of 2409 behind an https
+#: proxy hung, none of 2380 behind the other roads). With the pref false the same starts did not hang (hunt run 50935148718: none of 2867, and 87 of 2881 with it on; the same DoH connections and questions). Our engine carries Mozilla's fix, so ours is never given this pref. Remove it when the retail Firefox of the workflows is 163 or later.
+RETAIL_HTTPS_PROXY_PREF = "network.trr.high_priority_events"
+RETAIL_HTTPS_PROXY_PREF_FIXED_IN = 163
+
+
 def retail_road_prefs(road: Dict[str, Any]) -> Dict[str, Any]:
     """The prefs that give the retail browser a road (diagnosis only): what a user's proxy settings write. A road with credentials has no such prefs: ``RoadUnsupported``.
 
@@ -638,7 +645,7 @@ def retail_road_prefs(road: Dict[str, Any]) -> Dict[str, Any]:
         return {"network.proxy.type": 1, "network.proxy.http": road["host"], "network.proxy.http_port": road["port"], "network.proxy.ssl": road["host"], "network.proxy.ssl_port": road["port"]}
     if kind == "https":
         script = 'function FindProxyForURL(url, host) { return "HTTPS %s:%d"; }' % (road["host"], road["port"])
-        return {"network.proxy.type": 2, "network.proxy.autoconfig_url": "data:text/javascript," + urllib.parse.quote(script)}
+        return {"network.proxy.type": 2, "network.proxy.autoconfig_url": "data:text/javascript," + urllib.parse.quote(script), RETAIL_HTTPS_PROXY_PREF: False}
     return {"network.proxy.type": 1, "network.proxy.socks": road["host"], "network.proxy.socks_port": road["port"],
             "network.proxy.socks_version": 5 if kind == "socks5" else 4}
 
