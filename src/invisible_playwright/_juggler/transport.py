@@ -63,7 +63,7 @@ from invisible_playwright._pw._impl._helper import parse_error
 from invisible_playwright._pw._impl._transport import Transport
 
 from . import wire
-from .dispatcher import NO_REPLY_METHODS, Deferred
+from .dispatcher import NO_REPLY_METHODS, Deferred, may_answer_later
 
 
 def _error_payload(failure: BaseException) -> Dict[str, str]:
@@ -172,6 +172,9 @@ class InProcessTransport(Transport):
     #: ⛔ More than one, because a blocking operation must not hold up the
     #: others, and exactly this few because our Juggler connection serialises
     #: on its own lock anyway: a bigger pool would only add contention.
+    #:
+    #: ⛔ AND THESE ANSWER ONLY WHAT IS ANSWERED AT ONCE (`Dispatcher.AT_ONCE`). A command that can wait is handed to the server's
+    #: pool of answering threads (`Deferred`), so no number of waiting commands can leave a command that releases them in this queue.
     WORKERS = 4
 
     def __init__(self, loop: asyncio.AbstractEventLoop, server: Any) -> None:
@@ -305,7 +308,8 @@ class InProcessTransport(Transport):
             try:
                 self._turns.wait(ticket, message)
                 try:
-                    result = self._server.handle(message)
+                    with may_answer_later():
+                        result = self._server.handle(message)
                 except Exception as failure:
                     self.reply_error(message.get("id"), failure)
                 else:

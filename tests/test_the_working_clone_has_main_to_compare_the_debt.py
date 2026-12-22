@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -72,3 +73,39 @@ def test_the_wire_method_debt_does_not_grow_against_main():
     assert grown == [] and grown_partial == [], (
         "the wire-method budget has entries that %s does not have: a method the client sends is now neither served nor refused. Serve it or refuse it by name in "
         "perimeter.py; the budget only shrinks. debt: %s; partial: %s" % (ref, grown, grown_partial))
+
+
+AT_ONCE_GATE = "tests/gates/at_once_entries.json"
+
+
+def _at_once_grown(main_entries):
+    """The `Class.method` pairs that the committed baseline or the code has and `main_entries` (main's baseline) lacks."""
+    import test_no_command_that_waits_holds_a_worker as audit
+    return sorted((set(audit.baseline_entries()) | set(audit.current_pairs())) - set(main_entries))
+
+
+def test_the_at_once_list_does_not_grow_against_main():
+    """`Dispatcher.AT_ONCE` (the commands answered on a transport worker) only shrinks. Its baseline (``tests/gates/at_once_entries.json``, compared with the code by
+    ``test_no_command_that_waits_holds_a_worker.py``) can be changed together with the code, so main's copy is the reference: a pair main lacks is refused. While main
+    has no copy (the merge that brings it) the committed baseline is the reference; a developer without origin/main skips, a CI run without it is red."""
+    document, ref = _main_document(AT_ONCE_GATE)
+    if document == "no ref":
+        if os.environ.get("GITHUB_ACTIONS"):
+            pytest.fail("origin/main is not in this checkout, so the AT_ONCE list cannot be compared with it: fetch it (git fetch origin main) before the tests")
+        pytest.skip("no origin/main in this checkout: the AT_ONCE list is not compared with main (CI does)")
+    if document is None:
+        return      # main has no baseline: this is the change that brings it, the committed one is the reference (test_no_command_that_waits_holds_a_worker.py)
+    grown = _at_once_grown(document["entries"])
+    assert grown == [], (
+        "AT_ONCE (or its baseline) has entries that %s does not have: a command answered on a transport worker that can wait for another command of its client "
+        "(issue #592). A new AT_ONCE entry needs the pm; the list only shrinks. %s" % (ref, grown))
+
+
+def test_an_at_once_pair_that_main_lacks_is_refused(monkeypatch):
+    import test_no_command_that_waits_holds_a_worker as audit
+    pair = sorted(audit.current_pairs())[0]
+    main_entries = {key: "x" for key in audit.baseline_entries() if key != pair}
+    assert _at_once_grown(main_entries) == [pair], "a pair main lacks was not refused: %s" % _at_once_grown(main_entries)
+    monkeypatch.setattr(sys.modules[__name__], "_main_document", lambda gate=AT_ONCE_GATE: ({"entries": main_entries}, "origin/main"))
+    with pytest.raises(AssertionError, match="origin/main does not have"):
+        test_the_at_once_list_does_not_grow_against_main()

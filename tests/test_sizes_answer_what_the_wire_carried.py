@@ -25,7 +25,7 @@ import threading
 import pytest
 
 from invisible_core.juggler import connection as juggler
-from invisible_playwright._juggler.dispatcher import Deferred
+from invisible_playwright._juggler.dispatcher import Deferred, may_answer_later
 from invisible_playwright._juggler.server import RouteDispatcher
 
 import test_a_closed_context_leaves_nothing_in_the_registry as _registry
@@ -88,8 +88,9 @@ def traffic(page, n, finished, post=None):
 
 
 def ask(browser, response):
-    """`sizes()` as the client calls it. Returns the answer's event and box."""
-    answer = browser.server.handle({"guid": response.guid, "method": "sizes", "params": {}})
+    """`sizes()` as the client calls it: by a transport that can post a reply later. Returns the answer's event and box."""
+    with may_answer_later():
+        answer = browser.server.handle({"guid": response.guid, "method": "sizes", "params": {}})
     assert isinstance(answer, Deferred), "answered before the request ended: %r" % (answer,)
     answered, box = threading.Event(), {}
 
