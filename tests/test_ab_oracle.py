@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import sys
 import types
 from pathlib import Path
@@ -1831,7 +1832,7 @@ def test_a_core_given_its_own_machine_moves_nothing_and_pins_only_what_its_seeds
 
 def test_a_pref_of_the_machine_that_is_not_the_candidates_after_the_pins_is_exit_2_and_names_the_pref_and_the_values(tmp_path, monkeypatch, capsys):
     machine = _machine()
-    monkeypatch.setattr(machine, "OVERLAY", {})  # this core can pin the two keys of the table: the table is not what this test is about
+    monkeypatch.setattr(machine, "OVERLAY", {})  # the table is not what this test is about
     exported = machine.export([0, 6], varies_seeds=40)
     pref = machine.personas.P + "audio.sample_rate"
     assert pref in exported["seeds"]["6"]["prefs"] and pref not in {k for k in exported["varies"]}
@@ -1856,16 +1857,26 @@ def test_the_machine_file_names_the_keys_moved_for_each_seed(tmp_path):
 
 def test_a_key_the_published_core_cannot_pin_goes_by_its_pref_and_only_the_two_of_the_table(monkeypatch):
     machine = _machine()
-    assert machine.OVERLAY == {"gpu.device": "zoom.stealth.gfx.feature_status", "webgl.render_noise_seed": "zoom.stealth.fpp.hw_seed"}
+    table = {"gpu.device": "zoom.stealth.gfx.feature_status", "webgl.render_noise_seed": "zoom.stealth.fpp.hw_seed"}  # the rows the core 74 needed: it could not pin these two
+    monkeypatch.setattr(machine, "OVERLAY", table)
     exported = machine.export([0, 6, 63], varies_seeds=80)
     real = machine._fpforge()
-    cannot = tuple(k for k in real.pin_keys() if k not in machine.OVERLAY)
+    cannot = tuple(k for k in real.pin_keys() if k not in table)
     older = types.SimpleNamespace(pin_keys=lambda: cannot, generate_profile=lambda seed, pin=None: real.generate_profile(seed, pin=pin))
     monkeypatch.setattr(machine, "_fpforge", lambda: older)
     doc = machine.bridge(exported)
-    assert doc["overlay"] == machine.OVERLAY and not set(machine.OVERLAY) & set(doc["pinned"])
+    assert doc["overlay"] == table and not set(table) & set(doc["pinned"])
     for seed, body in doc["seeds"].items():
-        assert body["extra_prefs"] == {pref: exported["seeds"][seed]["prefs"][pref] for pref in machine.OVERLAY.values()} and body["moved"] == []
+        assert body["extra_prefs"] == {pref: exported["seeds"][seed]["prefs"][pref] for pref in table.values()} and body["moved"] == []
+
+
+def test_no_row_of_the_table_names_a_key_the_published_core_can_pin():
+    """A stale row of the OVERLAY is seen in the pull request that moves the published set (ci/py-lock/published.txt), not in the gate of the next candidate, the only run that crosses the bridge
+    for real. The core of this job says what the published one can pin when it is that version; while a new core is in flight it is another one, and a row may name a key only the new one can pin."""
+    machine = _machine()
+    published = re.search(r"(?m)^invisible-core==(\S+)", (Path(__file__).resolve().parents[1] / "ci" / "py-lock" / "published.txt").read_text(encoding="utf-8")).group(1)
+    can_pin = set(machine.pinnable(machine._fpforge())) if machine.core_version() == published else set()
+    assert sorted(set(machine.OVERLAY) & can_pin) == [], "the published core %s can pin these keys: their rows of scripts/ci_ab_machine.py OVERLAY go" % published
 
 
 def test_a_row_of_the_overlay_whose_key_the_published_core_can_pin_is_red_and_says_to_remove_it(tmp_path, monkeypatch, capsys):

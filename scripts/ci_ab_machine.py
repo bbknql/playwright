@@ -10,7 +10,7 @@ InvisiblePlaywright. The published core and wrapper are not touched, and neither
                                      keys the seed decides over VARIES_SEEDS seeds.
   bridge  (the published set's python)   fixes to the candidate's value every key that the seed decides in ONE of the two cores and that the published core can pin
                                      (`pin_keys()` when it has it, else `_PIN_GROUPS` and `_PIN_TOP`). A key that is a constant in both cores is not fixed: a release that changes a
-                                     constant stays visible. A key the seed decides and the published core cannot pin goes by OVERLAY, a pref of extra_prefs, and only those two do.
+                                     constant stays visible. A key the seed decides and the published core cannot pin goes by OVERLAY, a pref of extra_prefs: no row today.
                                      The CSS size of the screen (`zoom.stealth.screen.width`, `.height`) is the one pref pair the two cores derive differently from the same pins, at a scale
                                      that is not a whole number of app units per device pixel (1.75, 2.25, 3.5, 4.5): it is NOT given to the published side (the published engine refuses a size
                                      that its own formula does not give) but written in the machine file, per seed, under `derived`, with both values and the reason; see CSS_SIZE.
@@ -24,7 +24,8 @@ InvisiblePlaywright. The published core and wrapper are not touched, and neither
 `scripts/ci_host_gate.py dump --machine DIR/machine.json` launches each seed with the `pin` and the `extra_prefs` of its entry. Exit codes: 0 done, 1 an OVERLAY row that is stale (the published
 core can pin its key: remove the row), 2 not the same machine, or a core that refuses a pin.
 
-STALE OVERLAY. Once the published core can pin the key of an OVERLAY row (the 77 publishes `pin_keys()` with `gpu.device` and `webgl.render_noise_seed`) the row is red: "togli la voce di OVERLAY".
+STALE OVERLAY. Once the published core can pin the key of an OVERLAY row the row is red: "togli la voce di OVERLAY". The two rows of the 74 (`gpu.device`, `webgl.render_noise_seed`) went when the
+published core became the 77, whose `pin_keys()` has both; tests/test_ab_oracle.py is red on a stale row in the pull request that moves the published set, before the gate of a candidate.
 """
 from __future__ import annotations
 
@@ -42,12 +43,9 @@ EXPORT_FILE = "machine-export.json"
 MACHINE_FILE = "machine.json"
 #: How many seeds say which keys a seed decides.
 VARIES_SEEDS = 2000
-#: The keys a seed decides in the candidate and that the published core cannot pin, with the pref that carries each: the device reaches a page only through the blocklist outcome of the
-#: gfx feature status, and the seed of the render noise through the hardware seed of the fingerprinting protection. Only these two, and only while the published core cannot pin them.
-OVERLAY = {
-    "gpu.device": personas.P + "gfx.feature_status",
-    "webgl.render_noise_seed": personas.P + "fpp.hw_seed",
-}
+#: The keys a seed decides in the candidate and that the published core cannot pin, with the pref that carries each. A row lives only while the published core cannot pin its key: the
+#: published core is the 77 (ci/py-lock/published.txt), which pins every key a seed decides, so there is none.
+OVERLAY: dict = {}
 #: The prefs the two cores derive differently from the SAME pins, and the pin that each is derived from: the CSS size of the screen. The panel and the scale are pinned (screen.width,
 #: screen.height, screen.dpr, in device pixels) and both cores agree on them. The published core divides the panel by the scale Windows names (2880 / 2.25 = 1280); the candidate by
 #: the scale a page lives, 60 / round(60 / dpr) app units per device pixel (60 / 27 = 2.2222: 2880 / 2.2222 = 1296), as retail Firefox does (invisible_core/_fpforge/profile.py:845
