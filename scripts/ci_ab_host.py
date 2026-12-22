@@ -1443,13 +1443,14 @@ class Lives:
 def module_check_opens(threads: dict, matched) -> set:
     """`{(pid, name)}` of the opens that only the thread that checks the loaded modules made (MODULE_CHECK), over the `threads` of a `Lives` and the lives `matched` to the tree: a thread that
     opened a catalog of `catroot` checks signatures. Of what every open of comes from such a thread, the check's are the `.mui`, the catalogs (NEXT_TO_A_MODULE) and the folders above a module,
-    a `.mui` or a catalog that such a thread of the same process opened; a module's own file and a file of any other kind are not."""
+    a `.mui` or a catalog that such a thread of the same process opened; a module's own file, wherever it is, and a file of any other kind are not."""
     mine = {key: ids for key, ids in threads.items() if key[0] in matched}
     checkers = {(index, thread) for (index, _pid, name), ids in mine.items() if CATALOGS in name.lower() for thread in ids if thread is not None}
     read = {(index, name.lower()) for (index, _pid, name), ids in mine.items() if any((index, thread) in checkers for thread in ids)}
     folders = {(index, name[:at]) for index, name in read if MODULE_FILE.search(name) or NEXT_TO_A_MODULE.search(name) for at, char in enumerate(name) if char == "\\"}
     others = {(pid, name) for (index, pid, name), ids in mine.items()
-              if not (NEXT_TO_A_MODULE.search(name.lower()) or (index, name.lower().rstrip("\\")) in folders) or any((index, thread) not in checkers for thread in ids)}
+              if MODULE_FILE.search(name.lower()) or not (NEXT_TO_A_MODULE.search(name.lower()) or (index, name.lower().rstrip("\\")) in folders)
+              or any((index, thread) not in checkers for thread in ids)}
     return {(pid, name) for _index, pid, name in mine} - others
 
 

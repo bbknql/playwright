@@ -36,7 +36,7 @@ own answer, one press, and is pressed again only when the client answered and th
 waited for on the events of the site (`journey_site.State.cond`): the two of a closed tab, the two of each page of the context as it closes, and, in a traced walk, the two of
 each document the walk left before the site's events are read; the guard reached is red with how many came out of how many. A P2 load ends idle, unsettled (the only open request
 is one pages.json `stock_firefox_may_lose` names, the fake server saw the browser close its connection, and the client has heard the end of every other request the server closed) or hung. A
-stock step or load that hung is a broken control, one of ours is a fail.
+stock step or load that hung is a broken control, unless it lost its networkidle event (below); one of ours is a fail.
 
 ## A stock client that loses its networkidle event
 
@@ -44,8 +44,10 @@ On a step declared idle the stock client sometimes does not report `networkidle`
 of the control, kept in `tests/fakeweb/p4_stock_lost_networkidle.json`). `profile_p4.judge` is the one function that decides, and
 `run_fakeweb.py` and `fakeweb_p4_report.py` both call it. Our browser is always compared with the state pages.json declares. A round of
 stock is a lost event, counted and printed as `stock lost its networkidle event` and not red, only when ALL hold, from the evidence of that
-round: the step is declared idle; stock was busy; no request of the stock client was open at the limit; no client event in the last N
-seconds before the limit, N being how long the stock client itself waits for networkidle (`read_stock_idle_quiet_s`, read from its driver);
+round: the step is declared idle; stock was busy, or it hung until the guard with the noise of the page declared done, no request held and no
+end the site made that the client did not hear; no request of the stock client was open at the limit; no client event in the last N
+seconds before the limit, N being how long the stock client itself waits for networkidle (`read_stock_idle_quiet_s`, read from its driver, which
+must still have the two halves of the fault);
 stock has at least one other round on the step and every other round idled. Two such rounds on a step, a run of a single round, or evidence
 that is missing or not whole, stay a broken control.
 
