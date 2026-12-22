@@ -195,6 +195,8 @@ class TurnServer:
         while not self._closed:
             try:
                 data, src = self.sock.recvfrom(65536)
+            except ConnectionResetError:      # Windows: the answer before went to a client that had left (_udp_sockets.py); the server goes on
+                continue
             except OSError:
                 return
             if len(data) < 20 or struct.unpack("!I", data[4:8])[0] != MAGIC:

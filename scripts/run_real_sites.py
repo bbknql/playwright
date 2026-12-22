@@ -216,7 +216,9 @@ def main(argv=None) -> int:
             from invisible_playwright.sync_api import Error as PWError, InvisiblePlaywright, TimeoutError as PWTimeout
             errors = (PWError, PWTimeout)
             meta["package"] = metadata.version("invisible-playwright")
-            with InvisiblePlaywright(**({"binary_path": args.binary} if args.binary else {})) as browser:
+            # The viewport is named at the launch, as a user of a fixed size does: the core draws the screen of the seed (a new one at every pass) among the ones whose
+            # usable area holds it. Asked for after the launch only, it is refused on a smaller screen (run 50996481290: 1280x720 on a screen of 1366x768).
+            with InvisiblePlaywright(viewport=viewport, **({"binary_path": args.binary} if args.binary else {})) as browser:
                 meta["engine"] = browser.version
                 run_pass(browser, sites, canary_url, timeouts, errors, viewport, cells, args.diagnose)
         complete = True

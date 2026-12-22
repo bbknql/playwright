@@ -13,7 +13,10 @@ What is held, reading the workflows as text (no YAML library is a dependency of 
     file with ``--collect-only``, and ``gate`` has ``wheel`` in its ``needs`` and fails on its ``failure|cancelled``;
   * ``firefox-launch-matrix.yml`` starts on the ``workflow_run`` of the publish workflow (its ``name:``, read from publish.yml), type ``completed``, and on a
     ``pull_request`` that touches the file; every job that needs no other runs on a ``workflow_run`` only when its conclusion is ``success``; every checkout,
-    and the call of core-on-index.yml, take ``github.event.workflow_run.head_sha``, the commit that was published.
+    and the call of core-on-index.yml, take ``github.event.workflow_run.head_sha``, the commit that was published;
+  * every workflow that starts on a ``workflow_run`` refuses a publication of a fork: a fork can give a workflow of its own the name ``publish``. The ``if``
+    of every job that needs no other, and of every job whose ``if`` reads the conclusion, asks for the conclusion ``success`` AND for
+    ``head_repository.full_name == github.repository``.
 """
 import re
 import shlex
@@ -35,6 +38,8 @@ JOB = re.compile(r"^  ([\w-]+):\s*$")
 PYTEST = re.compile(r"python -m pytest\s+" + re.escape(BUILD_FILE) + r"(?=\s|$)[^\n|]*(\|[^\n]*)?")
 HEAD_SHA = "github.event.workflow_run.head_sha"
 SUCCESS = "github.event.workflow_run.conclusion == 'success'"
+CONCLUSION = "github.event.workflow_run.conclusion"
+GUARD = f"({SUCCESS} && github.event.workflow_run.head_repository.full_name == github.repository)"
 
 
 def _code(text: str) -> str:
@@ -184,6 +189,25 @@ def launch_matrix_problems(launch_yml: str, publish_name: str) -> List[str]:
     return out
 
 
+def fork_guard_problems(workflows: Dict[str, str]) -> List[str]:
+    """What, in {file name: text}, would run on a `workflow_run` that a fork started (empty: nothing)."""
+    out = []
+    for file, text in sorted(workflows.items()):
+        on = block(text, "on", 0) or block(text, '"on"', 0)
+        if block(on or "", "workflow_run", 2) is None:
+            continue
+        for name, body in jobs_of(text).items():
+            condition = next((line for line in body.splitlines() if line.startswith("    if:")), "")
+            needs_none = not re.search(r"^    needs:", body, re.M)
+            if (needs_none or CONCLUSION in condition) and GUARD not in condition:
+                out.append(f"{file}: the `if` of the job `{name}` lacks `{GUARD}`: a publication of a fork would start it")
+    return out
+
+
+def _workflows() -> Dict[str, str]:
+    return {p.name: p.read_text(encoding="utf-8") for p in sorted(WORKFLOWS.iterdir()) if p.suffix in (".yml", ".yaml")}
+
+
 def _publish_name() -> str:
     m = re.search(r"^name:\s*(\S+)\s*$", PUBLISH.read_text(encoding="utf-8"), re.M)
     assert m, "publish.yml has no `name:`: the `workflow_run` of the matrix names it"
@@ -236,7 +260,7 @@ LAUNCH_BREAKS = {
     "no pull_request": (None, "  pull_request:\n    paths:\n      - '.github/workflows/firefox-launch-matrix.yml'\n", ""),
     "the pull_request is on another path": (None, "  pull_request:\n    paths:\n      - '.github/workflows/firefox-launch-matrix.yml'\n",
                                             "  pull_request:\n    paths:\n      - 'README.md'\n"),
-    "the probe runs after a failed publication": ("core-on-index", "    if: github.event_name != 'workflow_run' || " + SUCCESS + "\n", ""),
+    "the probe runs after a failed publication": ("core-on-index", "    if: github.event_name != 'workflow_run' || " + GUARD + "\n", ""),
     "the smoke checks out the head of main": ("smoke", "          ref: ${{ github.event_name == 'workflow_run' && " + HEAD_SHA + " || '' }}\n", ""),
     "the probe reads the pin of the head of main": ("core-on-index", "      ref: ${{ github.event_name == 'workflow_run' && " + HEAD_SHA + " || '' }}\n", ""),
 }
@@ -247,3 +271,30 @@ def test_the_launch_matrix_check_is_red_on_each_way_to_lose_its_events(what):
     job, old, new = LAUNCH_BREAKS[what]
     broken = _break(LAUNCH.read_text(encoding="utf-8"), job, old, new)
     assert launch_matrix_problems(broken, _publish_name()), f"the check stays green when {what}"
+
+
+def test_every_workflow_started_by_another_refuses_a_publication_of_a_fork():
+    workflows = _workflows()
+    problems = fork_guard_problems(workflows)
+    assert not problems, "a workflow that starts after another one trusts a fork:\n  " + "\n  ".join(problems)
+
+
+FORK_BREAKS = {
+    "the probe of the launch matrix": ("firefox-launch-matrix.yml", "core-on-index"),
+    "the smoke of the launch matrix": ("firefox-launch-matrix.yml", "smoke"),
+    "the plan of the real sites": ("real-sites.yml", "plan"),
+}
+
+
+@pytest.mark.parametrize("what", sorted(FORK_BREAKS))
+def test_the_fork_check_is_red_when_a_job_loses_its_guard(what):
+    file, job = FORK_BREAKS[what]
+    workflows = _workflows()
+    workflows[file] = _break(workflows[file], job, GUARD, SUCCESS)
+    assert fork_guard_problems(workflows), f"the check stays green when {what} loses its guard"
+
+
+def test_the_fork_check_is_red_on_a_new_workflow_with_no_guard():
+    new = ("on:\n  workflow_run:\n    workflows: [publish]\n    types: [completed]\n"
+           "jobs:\n  go:\n    runs-on: ubuntu-latest\n    steps:\n      - run: 'true'\n")
+    assert fork_guard_problems({"new.yml": new}), "the check stays green on a new workflow with no guard"

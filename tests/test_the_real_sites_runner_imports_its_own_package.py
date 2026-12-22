@@ -7,7 +7,9 @@ venv of ``--browser stock`` holds ``playwright`` and not ``invisible_playwright`
 * the cells are written, ``complete`` is true, and the stub of the mode is the one that was used;
 * the ``TimeoutError`` it catches is the one of its own package (the one ``invisible_playwright.sync_api`` exports is the one the client raises: see the note in the
   script), so a timeout is written ``timeout`` and not ``error:<class>``;
-* the diagnosis of a cell without its marker has the status of the document and the first 40 ids, none of them empty.
+* the diagnosis of a cell without its marker has the status of the document and the first 40 ids, none of them empty;
+* ours is launched with the viewport its context asks for, which is how the core chooses a screen that holds it: the pass of the first publication that refuses a
+  viewport bigger than the screen of the seed ended there on Windows (run 50996481290), with a seed whose screen is 1366x768.
 """
 import importlib.util
 import json
@@ -40,6 +42,7 @@ class _Package:
         self.Error = type("Error", (Exception,), {})
         self.TimeoutError = type("TimeoutError", (self.Error,), {})
         self.launched = 0
+        self.launch, self.contexts = {}, []      # what the launch was given, and the viewport of every context
         package = self
 
         class Page:
@@ -76,6 +79,7 @@ class _Package:
             version = "fake-1"
 
             def new_context(self, viewport=None):
+                package.contexts.append(viewport)
                 return Context()
 
             def close(self):
@@ -96,8 +100,8 @@ def _install(monkeypatch, mode):
         api = types.ModuleType("invisible_playwright.sync_api")
 
         class InvisiblePlaywright:
-            def __init__(self, **_kw):
-                pass
+            def __init__(self, **kw):
+                package.launch = kw
 
             def __enter__(self):
                 return package.launched_browser()
@@ -160,6 +164,13 @@ def test_a_mode_imports_only_its_own_package_and_writes_its_cells(tmp_path, monk
     assert list(data["cells"]) == ["fine", "slow", "nomarker"]
     fine = data["cells"]["fine"]
     assert (fine["load"], fine["networkidle"], fine["status"], fine["marker"], fine["canary"]) == ("ok", "ok", "2xx", True, "ok")
+
+
+def test_ours_is_launched_with_the_viewport_its_context_asks_for(tmp_path, monkeypatch):
+    package, _data = _run(tmp_path, monkeypatch, "ours")
+    assert package.launch.get("viewport") == {"width": 1280, "height": 720} and package.contexts == [package.launch["viewport"]]
+    package, _data = _run(tmp_path, monkeypatch, "ours", ["--viewport", "1000x600"])
+    assert package.launch.get("viewport") == {"width": 1000, "height": 600} and package.contexts == [package.launch["viewport"]]
 
 
 @pytest.mark.parametrize("mode", ["ours", "stock"])

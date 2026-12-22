@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [77.65.1] - 2026-12-22
+
+### Fixed
+- `Request.sizes()` answers what the request and its response carried, once the request has finished or failed, as Playwright does. It
+  answered four zeros (#387).
+- `Response.headers_array()` has one entry for each `Set-Cookie` line, as Playwright documents. They were one entry, joined by newlines.
+- A popup that is still waiting to be ready when its context begins to close is no longer announced by a `page` event.
+
 ## [77.65.0] - 2026-12-22
 
 ### Version number

@@ -69,7 +69,8 @@ jobs:
   # After a publication the pin it reads is the one of the PUBLISHED commit: the checkout of the probe is its `head_sha`. On the other events `ref` is empty, which
   # is the checkout of the event as it always was. A publication that did not succeed skips this job, and `smoke` with it.
   core-on-index:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # A fork can give a workflow of its own the name `publish`: the publication must be of this repository.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
     uses: ./.github/workflows/core-on-index.yml
     with:
       from-branch: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
@@ -79,7 +80,8 @@ jobs:
   smoke:
     name: launch (${{ matrix.os }}, py${{ matrix.python }})
     needs: core-on-index
-    if: needs.core-on-index.outputs.available == 'true' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    # A fork can give a workflow of its own the name `publish`: the publication must be of this repository.
+    if: needs.core-on-index.outputs.available == 'true' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ${{ matrix.os }}
     # A launch of firefox.exe on three Windows images: about 2 to 20 minutes a run (the runs of November); a job that outlives 30 is stuck, and red under its name.
     timeout-minutes: 30

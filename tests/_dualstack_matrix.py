@@ -385,6 +385,7 @@ class Cell:
     #: the id of the cell; refused together with ``exit_stun_ports``. False: the launch of ours is given what ``exit_stun_ports``, ``exit_stun`` and the platform say.
     exit_stun_core: bool = False
     #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network. None: nothing is held, and a cell that ``aaaa_first`` says so of (both families at its client, IPv6 on in its browser, no road, no road in a context, not ``sync``) is then given the order ``AAAA_FIRST`` (``Cell.aaaa_first``);
+    #: Behind a road (its own or a context's), where nothing is held, the DoH of the lab alone sends the AAAA first (``doh_aaaa_first``).
     #: the family ours must read for a name of ``HE_DESTINATIONS`` is the one the condition of its reference declares (``declared_family``), whoever wins the race.
     held: Optional[str] = None
     #: A preconnect cell towards ``https://pre.test`` only: retail run directly in the same network towards ``http://pre.test`` (its twin cell's reference). Where the real request of the retail run of the
@@ -412,6 +413,13 @@ class Cell:
     def aaaa_first(self) -> bool:
         """The order the network of the cell is declared to answer in (``AAAA_FIRST``): the same function as the one of ``Reference.aaaa_first``, written to the lab with ``held`` (``test_dualstack_matrix_e2e.World.set_network``)."""
         return aaaa_first(self.net, self.held, self.road, contexts=self.contexts, ipv6_off=ipv6_off_in_the_browser(self.prefs, self.declaration), sync=self.sync)
+
+    @property
+    def doh_aaaa_first(self) -> bool:
+        """Whether the DoH of the lab sends the A of a name of ``HE_DESTINATIONS`` after its AAAA in this run (``_dualstack_latency`` ``doh_aaaa_first``): a cell that has a road, its own or in a context, resolves with the DoH behind it,
+        holds nothing, is no race on purpose and has IPv6 on in the browser. Never together with ``aaaa_first``; a reference never has it (retail behind a road sends the names to the proxy)."""
+        behind_a_road = self.road is not None or any(c.road is not None for c in self.contexts)
+        return behind_a_road and self.held is None and not self.sync and not ipv6_off_in_the_browser(self.prefs, self.declaration)
 
     def __post_init__(self) -> None:
         if self.unreachable and self.ref_outcome is None:
@@ -3538,6 +3546,7 @@ def zone_reader(mmdb: Path) -> Callable[[str], Optional[str]]:
 #: between two answers that the machine orders (the DNS client of Windows sends the A and the AAAA of one lookup apart by a time of its own, ``_dualstack_latency``). The same network holds the negative answer to the HTTPS
 #: question of such a name that has no HTTPS record until the site has accepted a connection of the same client over either family, so the resolution delay of Happy Eyeballs starts from the A and AAAA answers and never from
 #: the HTTPS one (``_dualstack_latency``, with the condition measured on Windows and the limit that remains).
+#: Behind a road the lab declares no family and this condition does not apply: there the DoH of the lab alone sends the AAAA first (``Cell.doh_aaaa_first``).
 AAAA_FIRST = "the AAAA answer arrives first"
 #: The pref that turns IPv6 off in the browser: it asks no AAAA, so the A of a name has no AAAA to follow.
 IPV6_OFF_PREF = "network.dns.disableIPv6"
@@ -3568,6 +3577,16 @@ def aaaa_first(net: str, held: Optional[str], road: Optional[Road], *, contexts:
     run is not a race on purpose (``sync``). The one function ``Cell.aaaa_first`` and ``Reference.aaaa_first`` call, and the one ``declared_family`` takes the order from."""
     families = lab.client(net).families
     return held is None and road is None and not any(c.road is not None for c in contexts) and 4 in families and 6 in families and not ipv6_off and not sync
+
+
+def doh_order_problems(ours: RunData) -> List[str]:
+    """The lab errors of the DoH of ours on the names of ``HE_DESTINATIONS``: an A it was to send after its AAAA (``Cell.doh_aaaa_first``) that the guard let go (``order_guard_expired``) is a lab BLOCKED, said as ``heorder.blocked_problems`` says it."""
+    out: List[str] = []
+    for host in (destination_host(d) for d in HE_DESTINATIONS):
+        expired = next((r for r in ours.doh_log if r.get("name") == host and r.get("type") == heorder.HELD_A and r.get("order_guard_expired")), None)
+        if expired is not None:
+            out += ["lab error, no finding about ours: %s" % p for p in heorder.blocked_problems("ours", host, {heorder.HELD_A: expired}, "the DoH of the lab")]
+    return out
 
 
 def declared_family(reference: Reference) -> Optional[int]:
@@ -3832,6 +3851,14 @@ def udp_where_text(cell: Cell, ours: RunData) -> str:
 
 def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports: Ports, zone_of: Callable[[str], Optional[str]], skip: Sequence[str] = (),
                echo_names: Optional[Sequence[str]] = None) -> CellResult:
+    """``_judge_cell``, with the lab errors of the DoH of ours (``doh_order_problems``) said however the judgment ended."""
+    result = _judge_cell(cell, ours, references, ports, zone_of, skip, echo_names)
+    result.reference_problems += doh_order_problems(ours)
+    return result
+
+
+def _judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports: Ports, zone_of: Callable[[str], Optional[str]], skip: Sequence[str] = (),
+                echo_names: Optional[Sequence[str]] = None) -> CellResult:
     """The differences of ``cell`` against its references (``references`` maps a ``Reference.id`` to its run), and what is wrong with the references themselves."""
     result = CellResult(cell.id, [], udp_where=udp_where_text(cell, ours))
     skip = tuple(skip)

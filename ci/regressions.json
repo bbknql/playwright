@@ -5116,5 +5116,93 @@
   "fix": "oss-invisible/playwright@ce823e99f078105343dc09c833b6b6acfe0d0b23",
   "pr": "oss-invisible/playwright#736",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_wheel_test_and_the_launch_matrix_run_in_a_round.py::test_every_workflow_started_by_another_refuses_a_publication_of_a_fork",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the workflows started by the `workflow_run` of publish asked only for the conclusion `success`, so a run of a workflow named `publish` in the pull request of a fork started them on its commit; held by test_the_fork_check_is_red_when_a_job_loses_its_guard and test_the_fork_check_is_red_on_a_new_workflow_with_no_guard",
+  "fix": "oss-invisible/playwright@bd098d76044af9c5d65a11cea85ea3b6c3ba5712",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_real_sites_runner_imports_its_own_package.py::test_ours_is_launched_with_the_viewport_its_context_asks_for",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the pass of ours on the real sites asked for its 1280x720 viewport only after the launch: the seed of a pass may declare a screen that does not hold it, where the package refuses the context since 77.65.0, and the round of the publication was red (run 50996481290, windows, a screen of 1366x768)",
+  "fix": "oss-invisible/playwright@bbabaf03ecea684500ce0c468c7262b5276cfb36",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_udp_servers_of_the_lab_outlive_a_client_that_left.py::test_a_server_on_asyncio_answers_a_client_after_one_that_left_before_its_answers",
+  "os": [
+   "windows"
+  ],
+  "why_os": "red on the old code on Windows only: Linux never tells an unconnected UDP socket that a datagram it sent found nobody, so no read of it fails and the servers answered there on the old code too",
+  "defect": "the three HTTP/3 servers of the lab (tests/_h3_server.py, tests/_wire_capture.py, tests/_dualstack_services.py) were deaf on Windows after the answers to a client that had closed: the ICMP of an answer that finds nobody fails a later read of the socket with 10054, and the proactor loop of asyncio starts no other read after it; in run 50998861816 (e2e, dualstack, windows, part 6) the site was deaf over IPv6 after the browser of the pass before, and the next one read h3 over IPv4 (ours=h3/4 retail=h3/6)",
+  "fix": "oss-invisible/playwright@7332bca3e3c5fd3069e9c95bd7e26daa957f859e",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_udp_servers_of_the_lab_outlive_a_client_that_left.py::test_no_file_asks_python_for_the_winsock_constant_it_does_not_have",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the line of the lab that kept a UDP socket readable after such an answer asked Python's socket module for SIO_UDP_CONNRESET, which it does not have, behind a hasattr: in four places it never ran, and nothing said so",
+  "fix": "oss-invisible/playwright@7332bca3e3c5fd3069e9c95bd7e26daa957f859e",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_udp_servers_of_the_lab_outlive_a_client_that_left.py::test_the_resolver_trap_hears_a_question_after_a_read_that_failed",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the resolver trap of the lab took the read that fails with 10054 for the end of its socket and ended its thread, so it heard no query of the browser after it, which a test reads as no leak; the TURN server did the same (held by test_the_turn_server_answers_after_a_read_that_failed and test_no_server_of_the_lab_takes_a_failed_read_for_the_end_of_its_socket)",
+  "fix": "oss-invisible/playwright@7332bca3e3c5fd3069e9c95bd7e26daa957f859e",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_doh_of_the_lab_sends_the_a_asked_first_after_the_aaaa_over_h2_and_each_later_pair_as_the_first",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind a road the DoH of the dualstack lab answered the A and the AAAA of a name in the order they were asked, so the family of the first connection was decided by the machine inside the 25 ms Happy Eyeballs waits for the AAAA while the column was judged against IPv6; in run 51004649448 (e2e, dualstack, linux, pair 5), cell proxy-socks5-none-v6first, tcp.dual read ours=ok/4/h2 retail=ok/6/h2",
+  "fix": "oss-invisible/playwright@78c762ca650005f835829687ea7d6717dc007fab",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_doh_of_the_lab_sends_the_a_after_the_aaaa_over_h1_and_the_aaaa_of_another_connection_wakes_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the same defect for a DoH connection of h1.1: nothing ordered the A after the AAAA of the same name",
+  "fix": "oss-invisible/playwright@78c762ca650005f835829687ea7d6717dc007fab",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_every_cell_judged_on_a_declared_family_has_its_answers_ordered_by_the_lab_or_is_the_race_or_asks_no_aaaa",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "cells of the dualstack matrix with a road judged the first connection to a name against a declared family while nothing in the lab decided which of the two answers came first",
+  "fix": "oss-invisible/playwright@78c762ca650005f835829687ea7d6717dc007fab",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
  }
 ]

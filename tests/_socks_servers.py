@@ -72,6 +72,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from _lab_echo import NoRoute, connect, route
 from _servers import LISTEN_QUEUE
+from _udp_sockets import ignore_port_unreachable
 
 #: The name the product's STUN probe sends through the relay. The relay maps it
 #: to the fake STUN server; every other destination is the lab's to carry or is refused (``LabGuard``).
@@ -396,10 +397,9 @@ class FakeStun:
         # from loopback to an address of the host (10051), so a relay that leaves from the host's address needs its STUN there too.
         self._sock.bind((bind_host, 0))
         self._closing = False
-        if hasattr(socket, "SIO_UDP_CONNRESET"):
-            # Windows: an ICMP "port unreachable" to an answer (a client that already closed its socket) makes the NEXT recvfrom raise
-            # WinError 10054; left on, the server that reads would end there and answer nobody afterwards. Off, as a real server has it.
-            self._sock.ioctl(socket.SIO_UDP_CONNRESET, False)
+        # Windows: an ICMP "port unreachable" to an answer (a client that already closed its socket) makes the NEXT recvfrom raise
+        # WinError 10054; left on, the server that reads would end there and answer nobody afterwards. Off, as a real server has it.
+        ignore_port_unreachable(self._sock)
         self.address: Tuple[str, int] = self._sock.getsockname()
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
@@ -1064,11 +1064,10 @@ class Gateway:
         # ``finished`` under the same lock BEFORE it closes the two sockets, so that no send meets a closed one.
         end = _Association(index)
         self._ends[relay] = end
-        if hasattr(socket, "SIO_UDP_CONNRESET"):
-            # Windows: an ICMP "port unreachable" to a send makes the NEXT recvfrom raise WinError 10054 and, uncaught, ends the
-            # thread that reads: a relay that stops carrying answers because one datagram found nobody. Off, as a real relay has it.
-            for sock in (relay, out):
-                sock.ioctl(socket.SIO_UDP_CONNRESET, False)
+        # Windows: an ICMP "port unreachable" to a send makes the NEXT recvfrom raise WinError 10054 and, uncaught, ends the
+        # thread that reads: a relay that stops carrying answers because one datagram found nobody. Off, as a real relay has it.
+        for sock in (relay, out):
+            ignore_port_unreachable(sock)
         client: List[Optional[Tuple[str, int]]] = [None]
         #: Where a mapped destination really is -> the address the client is told it answered from.
         asked_at: dict = {}

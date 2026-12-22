@@ -2898,6 +2898,8 @@ AAAA_ENTRY = {"id": "the-candidate-asks-the-aaaa-as-retail", "os": ["linux", "wi
               "reason": "a lookup asks the A and the AAAA as retail does; firefox-74 asked the A only", "source": "engine source 12417cac76, netwerk/dns/TRRQuery.cpp:128-134",
               "stock_test": AAAA_STOCK_TEST}
 AAAA_ID = AAAA_ENTRY["id"]
+#: ci/ab-network-expected.json as it was while the published engine was firefox-74 and the candidate asked the AAAA (byte for byte): the tests of that entry read it here.
+AAAA_SHIPPED = ROOT / "tests" / "data" / "ab_network_expected_firefox_77.json"
 AAAA_SEEDS = (0, 2)
 #: The leaves and the lookups of AAAA_SEEDS: per seed 3 names of the https and h3 walks, the 2 of the journey (2 leaves each), the page of webrtc and the lab connectivity (2 leaves); seed 0 has 2 idle lists (2 leaves each).
 AAAA_LEAVES, AAAA_LOOKUPS = 14 + 10, 7 + 2 + 7
@@ -3098,7 +3100,8 @@ def test_an_aaaa_entry_with_a_wrong_shape_is_refused_with_the_file_the_entry_and
 
 
 def test_the_shipped_file_declares_the_aaaa_of_the_candidate_and_its_stock_test_is_a_test_of_this_repo():
-    entries = ab.load_declared()
+    assert ab.load_declared() == [], "the published engine asks the AAAA: the live file declares nothing"
+    entries = ab.load_declared(AAAA_SHIPPED)
     (entry,) = [e for e in entries if e["id"] == AAAA_ID]
     assert entry["os"] == ["linux", "windows"] and entry["published"] == "firefox-74" and entry["candidate_added_type"] == 28
     assert sorted(entry) == sorted(ab.DECLARED_ADDED_KEYS)
@@ -3123,7 +3126,7 @@ def test_the_44_leaves_of_the_candidate_75_are_the_shipped_entry_and_nothing_is_
         "seeds/0/journey/dns/types/journey-a.test/1", "seeds/0/journey/dns/types/journey-a.test/2", "seeds/0/journey/dns/types/journey-o.test/1", "seeds/0/journey/dns/types/journey-o.test/2",
         "seeds/0/lab/connectivity/2/0", "seeds/0/lab/connectivity/2/1", "seeds/0/webrtc/dns/types/page.lab.test/1"])
     assert all(_journey_types(t, "6")["_A._https.journey-a.test"] == [65] for t in (a, b)), "the HTTPS names of the logs are [65] on both sides"
-    report = _aaaa_judge(a, b, declared=ab.load_declared())
+    report = _aaaa_judge(a, b, declared=ab.load_declared(AAAA_SHIPPED))
     assert report["verdict"] == "green", report["problems"]
     assert report["differences"] == [] and report["problems"] == [] and report["stale_declared"] == []
     assert report["declared"] == [{"id": AAAA_ID, "lookups": 30, "leaves": 44}]

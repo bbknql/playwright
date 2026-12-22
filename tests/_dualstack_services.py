@@ -92,6 +92,7 @@ from _dualstack_echo import family_of  # noqa: E402
 from _h3_server import _QuicFirst  # noqa: E402
 from _ports import candidates, who_holds  # noqa: E402
 from _tcp_nodelay import no_delay  # noqa: E402
+from _udp_sockets import datagram_endpoint, ignore_port_unreachable  # noqa: E402
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the plan
 
@@ -562,8 +563,8 @@ def _bind_all(addresses: Sequence[str], kinds: Sequence[str], number: int) -> Di
                     sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
                 if kind == "tcp" and sys.platform != "win32":      # on Windows SO_REUSEADDR is "share the port": it would bind over a listener that is there
                     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                if kind == "udp" and hasattr(socket, "SIO_UDP_CONNRESET"):
-                    sock.ioctl(socket.SIO_UDP_CONNRESET, False)      # an ICMP "port unreachable" to an answer must not make the next recvfrom raise
+                if kind == "udp":
+                    ignore_port_unreachable(sock)      # an answer to a client that has left must not make the next read fail
                 sock.bind((address, number))
                 number = sock.getsockname()[1]
                 if kind == "tcp":
@@ -1012,8 +1013,8 @@ class SiteServer:
             configuration.load_cert_chain(str(self._certificate), str(self._key))
             endpoint_class, protocol_class = self._quic_server_class()
             for udp in self._udp_sockets:
-                _transport, endpoint = loop.run_until_complete(loop.create_datagram_endpoint(
-                    lambda: endpoint_class(configuration=configuration, create_protocol=protocol_class), sock=udp))
+                _transport, endpoint = loop.run_until_complete(datagram_endpoint(
+                    lambda: endpoint_class(configuration=configuration, create_protocol=protocol_class), udp))
                 endpoints.append(endpoint)
         except BaseException as failure:  # noqa: BLE001 - handed to the thread that started this one
             failures.append(failure)
@@ -1115,7 +1116,8 @@ class LabDoh(FakeDoh):
 
     The network of the lab (``_dualstack_latency``) orders its answers as it orders those of the lab's DNS: the held type waits for the next connection the site accepts over the other family (of any client: the DoH does not
     know whose question it answers), the A of a name that sends the AAAA first is ready as soon as at least one AAAA of the name was answered in the same run (no ticket and no count: the A questions of a run may be more than its AAAA questions, as they are at the
-    lab's DNS, where glibc sends the A and the AAAA of a lookup together and the A alone of Firefox comes from another socket); the guard (the ``seconds`` of the profile) lets a hold nothing releases go."""
+    lab's DNS, where glibc sends the A and the AAAA of a lookup together and the A alone of Firefox comes from another socket); in a network whose DoH alone sends the AAAA first (``doh_aaaa_first``) the n-th A question of a listed name in the run is
+    answered once n AAAA answers of the name were answered in it, and a record says so when the A goes out; the guard (the ``seconds`` of the profile) lets a hold nothing releases go."""
 
     def __init__(self, zone: Dict[str, Dict[str, List[str]]], record: Callable[[Dict[str, Any]], None], latency: Optional[Profile] = None) -> None:
         super().__init__()
@@ -1125,7 +1127,9 @@ class LabDoh(FakeDoh):
         self._h1_thread = threading.local()
         self._order_lock = threading.Lock()
         #: The (generation of the profile, name) of the names that send the AAAA first whose AAAA was answered: the A of such a name is ready once its key is here. The service lives for many runs, and the AAAA answers of a run that was left behind never release the A of the next one.
-        self._answered_aaaa: Set[Tuple[Any, str]] = set()
+        self._answered_aaaa: Dict[Tuple[Any, str], int] = {}
+        #: The (generation of the profile, name) of the names the DoH alone orders (``doh_aaaa_first``): how many A questions were asked, the ticket of each.
+        self._asked_a: Dict[Tuple[Any, str], int] = {}
         #: The waiters of the answers that wait (``_wait_released``): the AAAA that is answered and the close of the service wake them (the accept of a site wakes them through the folder of ``Accepts``).
         self._waiters: Set[Waiter] = set()
 
@@ -1145,6 +1149,11 @@ class LabDoh(FakeDoh):
         """The event the answer to ``query`` waits for (None: it is sent at once). The NEGATIVE answer to the HTTPS question of a name that sends the AAAA first and has no HTTPS record in the zone waits for the next accept over EITHER
         family (of any client: the DoH does not know whose question it answers), as the lab's DNS holds it (``_dualstack_dns.ZoneServer._hold_of``, which says why and what limit remains)."""
         assert self.lab_latency is not None
+        if query.type_name == "A" and self.lab_latency.doh_aaaa_first(query.name):
+            ordered = (self.lab_latency.generation(), query.name)
+            with self._order_lock:
+                ticket = self._asked_a[ordered] = self._asked_a.get(ordered, 0) + 1
+            return lambda: self._answered_aaaa.get(ordered, 0) >= ticket
         release = self.lab_latency.release_of(query.name, query.type_name, self._has_https(query))
         if release == ACCEPT:
             families, accepts = RELEASING_FAMILIES[query.type_name], self.lab_latency.accepts
@@ -1178,6 +1187,11 @@ class LabDoh(FakeDoh):
         reads that of the lab's DNS (a guard that ran out is a lab blocked)."""
         return lambda reason: self.lab_record({"service": "doh", "event": "released", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method, "released_on": reason})
 
+    def _order_noted(self, query: Any, via: str, method: str) -> Callable[[str], None]:
+        """What the DoH writes when an A it ordered goes out (``doh_aaaa_first``): ``order`` ``after-aaaa`` (``stopped`` if the service closed) and whether the guard ran out before the AAAA of its ticket (``order_guard_expired``)."""
+        return lambda reason: self.lab_record({"service": "doh", "event": "released", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method,
+                                               "order": "after-aaaa" if reason != RELEASED_BY_STOP else "stopped", "order_guard_expired": reason == RELEASED_BY_GUARD})
+
     def _answer(self, via: str, method: str, target: str, content_type: str, body: bytes) -> Any:
         reply = super()._answer(via, method, target, content_type, body)
         if reply.status != 200:
@@ -1194,18 +1208,21 @@ class LabDoh(FakeDoh):
         self.lab_record(record)
         delay = reply.delay
         if released is not None:
-            guard = self.lab_latency.guard_of(query.name, query.type_name, has_https)      # type: ignore[union-attr]
-            ended = self._release_noted(query, via, method) if query.type_name == HTTPS_TYPE else None
+            if query.type_name == "A" and self.lab_latency.doh_aaaa_first(query.name):      # type: ignore[union-attr]
+                guard, ended = self.lab_latency.doh_guard(), self._order_noted(query, via, method)      # type: ignore[union-attr]
+            else:
+                guard = self.lab_latency.guard_of(query.name, query.type_name, has_https)      # type: ignore[union-attr]
+                ended = self._release_noted(query, via, method) if query.type_name == HTTPS_TYPE else None
             if getattr(self._h1_thread, "active", False):
                 reason = self._wait_released(released, guard)
                 if ended is not None:
                     ended(reason)
             else:
                 delay = _ReleasedOn(reply.delay + guard, released, ended)
-        if query.type_name == "AAAA" and self.lab_latency is not None and self.lab_latency.aaaa_first(query.name):
+        if query.type_name == "AAAA" and self.lab_latency is not None and (self.lab_latency.aaaa_first(query.name) or self.lab_latency.doh_aaaa_first(query.name)):
             key = (self.lab_latency.generation(), query.name)
             with self._order_lock:
-                self._answered_aaaa.add(key)      # the AAAA reply goes out as soon as this returns, in the loop that asked: the A that follows it is released after it
+                self._answered_aaaa[key] = self._answered_aaaa.get(key, 0) + 1      # the AAAA reply goes out as soon as this returns, in the loop that asked: the A that follows it is released after it
                 waiting = list(self._waiters)
             for waiter in waiting:
                 waiter.wake()

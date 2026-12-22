@@ -741,6 +741,8 @@ class WireServer:
         from aioquic.quic.configuration import QuicConfiguration
         from aioquic.quic.events import ProtocolNegotiated
 
+        from _udp_sockets import datagram_endpoint
+
         server = self
 
         class Protocol(QuicConnectionProtocol):
@@ -786,8 +788,8 @@ class WireServer:
 
         def run() -> None:
             asyncio.set_event_loop(self._loop)
-            _transport, self._quic = self._loop.run_until_complete(self._loop.create_datagram_endpoint(
-                lambda: QuicServer(configuration=configuration, create_protocol=Protocol), sock=self._udp))
+            _transport, self._quic = self._loop.run_until_complete(datagram_endpoint(
+                lambda: QuicServer(configuration=configuration, create_protocol=Protocol), self._udp))
             started.set()
             try:
                 self._loop.run_forever()
