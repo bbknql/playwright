@@ -74,7 +74,8 @@ jobs:
   # Whether this run also admits a list, and the version of the package it tests, read ONCE so that both systems test the same one.
   plan:
     name: plan
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # A fork can give a workflow of its own the name `publish`: the publication must be of this repository.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
