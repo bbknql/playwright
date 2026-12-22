@@ -5364,6 +5364,7 @@
   "os": [
    "linux"
   ],
+  "why_os": "the role of adopter of the orphans is a call of Linux (PR_SET_CHILD_SUBREAPER): on Windows the test runs and no process has it",
   "defect": "a run of the dual-stack lab made the process of the tests the adopter of the orphans of its descendants and never gave the role back: the detached git of a later test stayed a dead child of that process, and a test that waits for the name of its own child read ['git'] (job 157899939958)",
   "fix": "oss-invisible/playwright@f8a7251a9bf313fdf503e75224860f5e3a86c9de",
   "pr": "oss-invisible/playwright#746",
