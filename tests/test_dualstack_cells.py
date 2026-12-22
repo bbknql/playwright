@@ -773,7 +773,7 @@ def test_the_seconds_the_launch_took_to_return_are_recorded_whether_it_succeeded
 
 #: The seconds of the fake clock of the tests below: what the lab does before the browser of the run (31.5 s, the silence of run 50977119429: the close of the retail browser that had made the roots of the profile) and the launch of that browser.
 LAB_SECONDS, BROWSER_SECONDS = 31.5, 2.25
-#: Every launch of the lab: the side and what the case adds. A side of ``OPENERS`` with no launch here is red (``test_every_side_of_the_lab_has_a_launch_whose_clock_is_read``).
+#: The launches whose clock is read here, not every launch of the lab: the side and what the case adds, at least one for each side of ``OPENERS``. A side of ``OPENERS`` with no launch here is red (``test_every_side_of_the_lab_has_a_launch_whose_clock_is_read``).
 LAUNCHES = [
     pytest.param("retail", {}, id="retail-on-a-new-profile"),
     pytest.param("retail", {"first_startup": True}, id="retail-with-first-startup"),
