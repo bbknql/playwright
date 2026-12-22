@@ -4654,5 +4654,16 @@
   "fix": "oss-invisible/playwright@b32b3518e50e6d5608f8db9d7a4b63f1f2fe1e6a",
   "pr": "oss-invisible/playwright#737",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_threads_are_counted_as_objects_not_by_number.py::test_no_test_counts_threads_by_their_number",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "two tests of the lab's services counted the threads they started by their number, which the system gives again to a new thread once one ends: a thread of before that ended in between hid three workers of the DNS, and the round was red with 29 == 32 (run 50946332479, job 157274725515); the other way round it hides a thread left alive",
+  "fix": "oss-invisible/playwright@eeae08ee8707461da4da8fa4f507806d469743ad",
+  "pr": "oss-invisible/playwright#736",
+  "added": "2026-12-22"
  }
 ]
