@@ -32,6 +32,7 @@ import pytest
 from _e2e_verdicts import MDNS_RETRY_MS, STALL_MS, opened_at_the_retry_problem
 from _evidence_with_files import FailureEvidenceWithFiles, probe_machine
 from _mdns_listener import MdnsListener
+from _udp_sockets import ignore_port_unreachable
 from test_declared_host_network_e2e import MDNS_MOZ_LOG, V4_ONLY, _session
 
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("the_udp_line")]
@@ -204,8 +205,7 @@ class _Holder:
             sock.close()
             self.bind_error = {"errno": exc.errno, "winerror": getattr(exc, "winerror", None), "message": str(exc)}
             return False
-        if hasattr(socket, "SIO_UDP_CONNRESET"):
-            sock.ioctl(socket.SIO_UDP_CONNRESET, False)
+        ignore_port_unreachable(sock)
         self.sock = sock
         threading.Thread(target=self._read, args=(sock,), daemon=True).start()
         return True

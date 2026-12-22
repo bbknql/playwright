@@ -92,6 +92,7 @@ from _dualstack_echo import family_of  # noqa: E402
 from _h3_server import _QuicFirst  # noqa: E402
 from _ports import candidates, who_holds  # noqa: E402
 from _tcp_nodelay import no_delay  # noqa: E402
+from _udp_sockets import datagram_endpoint, ignore_port_unreachable  # noqa: E402
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the plan
 
@@ -562,8 +563,8 @@ def _bind_all(addresses: Sequence[str], kinds: Sequence[str], number: int) -> Di
                     sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
                 if kind == "tcp" and sys.platform != "win32":      # on Windows SO_REUSEADDR is "share the port": it would bind over a listener that is there
                     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                if kind == "udp" and hasattr(socket, "SIO_UDP_CONNRESET"):
-                    sock.ioctl(socket.SIO_UDP_CONNRESET, False)      # an ICMP "port unreachable" to an answer must not make the next recvfrom raise
+                if kind == "udp":
+                    ignore_port_unreachable(sock)      # an answer to a client that has left must not make the next read fail
                 sock.bind((address, number))
                 number = sock.getsockname()[1]
                 if kind == "tcp":
@@ -1012,8 +1013,8 @@ class SiteServer:
             configuration.load_cert_chain(str(self._certificate), str(self._key))
             endpoint_class, protocol_class = self._quic_server_class()
             for udp in self._udp_sockets:
-                _transport, endpoint = loop.run_until_complete(loop.create_datagram_endpoint(
-                    lambda: endpoint_class(configuration=configuration, create_protocol=protocol_class), sock=udp))
+                _transport, endpoint = loop.run_until_complete(datagram_endpoint(
+                    lambda: endpoint_class(configuration=configuration, create_protocol=protocol_class), udp))
                 endpoints.append(endpoint)
         except BaseException as failure:  # noqa: BLE001 - handed to the thread that started this one
             failures.append(failure)

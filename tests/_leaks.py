@@ -584,6 +584,8 @@ class ResolverTrap:
                 data, peer = sock.recvfrom(4096)
             except socket.timeout:
                 continue
+            except ConnectionResetError:      # Windows: the answer before went to a client that had left (_udp_sockets.py); a trap that ended here would hear no query after it, and call that "no leak"
+                continue
             except OSError:
                 return
             response, delay = self._answer(data, "udp", peer)

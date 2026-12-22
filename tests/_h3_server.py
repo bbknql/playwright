@@ -35,6 +35,7 @@ from typing import Dict, List, Optional, Tuple
 
 from _ports import bind_tcp_and_hold_udp
 from _servers import LISTEN_QUEUE
+from _udp_sockets import datagram_endpoint
 
 
 def _certificate(address: str, directory: Path):
@@ -337,8 +338,8 @@ class H3Server:
         def run():
             asyncio.set_event_loop(self._loop)
             # What ``aioquic.asyncio.serve(address, port)`` does (1.x), with the socket that already holds the number.
-            _transport, self._quic = self._loop.run_until_complete(self._loop.create_datagram_endpoint(
-                lambda: Recording(configuration=configuration, create_protocol=Protocol), sock=self._udp))
+            _transport, self._quic = self._loop.run_until_complete(datagram_endpoint(
+                lambda: Recording(configuration=configuration, create_protocol=Protocol), self._udp))
             started.set()
             try:
                 self._loop.run_forever()
