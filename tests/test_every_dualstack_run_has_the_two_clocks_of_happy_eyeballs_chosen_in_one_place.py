@@ -25,7 +25,7 @@ def test_every_run_gives_each_clock_a_long_value_or_keeps_it_with_a_reason():
     for run, (prefs, kept) in every_run():
         assert set(prefs) | set(kept) == CLOCKS and not set(prefs) & set(kept), run
         assert all(value == m.CLOCK_MS for value in prefs.values()), run
-        assert all(why in (m.KEPT_SYNC, m.KEPT_HELD, m.KEPT_NO_QUIC) for why in kept.values()), run
+        assert all(why in (m.KEPT_SYNC, m.KEPT_HELD, m.KEPT_NO_QUIC, m.KEPT_UNANSWERED) for why in kept.values()), run
 
 
 def test_the_cell_that_holds_the_aaaa_keeps_the_wait_for_the_preferred_address_and_has_the_delay_between_attempts_long():
@@ -33,6 +33,14 @@ def test_the_cell_that_holds_the_aaaa_keeps_the_wait_for_the_preferred_address_a
     prefs, kept = m.cell_clocks(cell)
     assert kept == {m.RESOLUTION_DELAY_PREF: m.KEPT_HELD} and prefs == {m.ATTEMPT_DELAY_PREF: m.CLOCK_MS}
     assert m.reference_clocks(cell.ref_family) == (prefs, kept), "retail is given what ours is given"
+
+
+def test_behind_a_proxy_that_never_answers_a_connection_the_delay_between_attempts_is_the_one_of_firefox():
+    """With a long delay the connection the double serves never starts, and the page of ``unanswered-socks5`` does not load (run 51125066474, job 157881321490)."""
+    import _proxy_class_unanswered as double
+    assert m.UNANSWERED_CLASSES == (double.ID,)
+    cells = [cell for cell in m.cells_catalogue() if cell.road is not None and cell.road.klass == double.ID]
+    assert cells and all(m.cell_clocks(cell)[1] == {m.ATTEMPT_DELAY_PREF: m.KEPT_UNANSWERED} for cell in cells)
 
 
 def test_the_case_of_ours_and_of_retail_carries_the_clocks_into_the_prefs_the_browser_is_given():

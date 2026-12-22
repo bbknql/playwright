@@ -931,9 +931,12 @@ KEPT_SYNC = "the run measures the race between the families: both clocks are wha
 KEPT_HELD = ("the lab sends the answer it holds when the site accepts a connection of the other family, and the browser only opens that connection when its wait for the preferred address has run out: "
              "with a long wait the two would wait for each other")
 KEPT_NO_QUIC = ("UDP does not reach the site on this road: the QUIC attempt is never answered, and only the delay between attempts starts the TCP one")
+KEPT_UNANSWERED = "the proxy of this road takes a connection and never answers it: only the delay between attempts starts the one it serves, and that is what the cell measures"
+#: The classes of proxies whose double never answers some of the connections it takes (``tests/_proxy_class_unanswered.py``, ``ID``).
+UNANSWERED_CLASSES = ("socks-reply-unanswered-within-three-seconds",)
 
 
-def clock_choice(held: Optional[str], sync: bool, quic: bool) -> Tuple[Dict[str, int], Dict[str, str]]:
+def clock_choice(held: Optional[str], sync: bool, quic: bool, road: Optional[Road] = None) -> Tuple[Dict[str, int], Dict[str, str]]:
     """The one place the two clocks are chosen: ``(prefs given to the browser, {pref it keeps at the value of Firefox: why})``. Every run has each of the two in exactly one of them."""
     kept: Dict[str, str] = {}
     if sync:
@@ -941,19 +944,21 @@ def clock_choice(held: Optional[str], sync: bool, quic: bool) -> Tuple[Dict[str,
     else:
         if held is not None:
             kept[RESOLUTION_DELAY_PREF] = KEPT_HELD
-        if not quic:
+        if road is not None and road.klass in UNANSWERED_CLASSES:
+            kept[ATTEMPT_DELAY_PREF] = KEPT_UNANSWERED
+        elif not quic:
             kept[ATTEMPT_DELAY_PREF] = KEPT_NO_QUIC
     return {pref: CLOCK_MS for pref in (RESOLUTION_DELAY_PREF, ATTEMPT_DELAY_PREF) if pref not in kept}, kept
 
 
 def cell_clocks(cell: "Cell") -> Tuple[Dict[str, int], Dict[str, str]]:
     """``clock_choice`` of the run of ours of ``cell``."""
-    return clock_choice(cell.held, cell.sync, quic_road(cell.udp_reference))
+    return clock_choice(cell.held, cell.sync, quic_road(cell.udp_reference), cell.road)
 
 
 def reference_clocks(ref: "Reference") -> Tuple[Dict[str, int], Dict[str, str]]:
     """``clock_choice`` of the retail run ``ref``."""
-    return clock_choice(ref.held, ref.id in sync_reference_ids(), quic_road(ref))
+    return clock_choice(ref.held, ref.id in sync_reference_ids(), quic_road(ref), ref.road)
 
 
 def holds_https(run: Any) -> bool:
