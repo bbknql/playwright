@@ -134,11 +134,15 @@ class AnswerPool:
     remove (issue #592, with the transport's workers as the queue). A job is handed to an idle thread if there is one, and otherwise a thread
     is started for it, through the server's one starter (`ThreadStarter`: never `Thread.start` on the worker, the loop or the reader).
 
-    An idle thread waits `linger` seconds for another job and then ends, so a burst of waiting commands leaves no thread behind. `stop` ends the
+    An idle thread waits `linger` seconds for another job and then ends, and at most `KEEP_IDLE` threads wait at all: a thread that
+    finishes and finds that many ends at once, so a burst of waiting commands leaves no crowd behind (no ceiling on those at work). A thread
+    that waits holds nothing of the job it ran. `stop` ends the
     idle ones at once and the busy ones when their job does; a job submitted after it is refused (`submit` returns False)."""
 
     #: How long an idle thread waits for another job before it ends.
     LINGER_S = 30.0
+    #: How many threads wait for a next job at most.
+    KEEP_IDLE = 8
     NAME = "invpw-answer-later"
 
     def __init__(self, get_starter: Callable[[], "ThreadStarter"], linger: Optional[float] = None) -> None:
@@ -177,18 +181,21 @@ class AnswerPool:
                 self._alive -= 1
             could_not_start(why)
         self._get_starter().start_built(
-            threading.Thread(target=self._run, args=(job,), name=self.NAME, daemon=True), failed)
+            threading.Thread(target=self._run, args=([job],), name=self.NAME, daemon=True), failed)
         return True
 
-    def _run(self, job: Optional[Callable[[], None]]) -> None:
+    def _run(self, first: list) -> None:
+        # Taken out of the list: `Thread` keeps its arguments for as long as the thread lives, and the job must not live that long.
+        job: Optional[Callable[[], None]] = first.pop()
         try:
             while job is not None:
                 try:
                     job()
                 except Exception:        # a job answers for itself (`Deferred`): nothing it raises may end the thread
                     pass
+                job = None               # the job ran: its object, parameters and body are not held while waiting for the next
                 with self._lock:
-                    if self._stopped:
+                    if self._stopped or self._idle >= self.KEEP_IDLE:
                         return
                     self._idle += 1
                 try:

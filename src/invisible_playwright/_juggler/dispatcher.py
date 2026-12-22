@@ -440,6 +440,10 @@ class Server:
         with self._starter_lock:
             if self._is_shut_down:
                 return False
+            # The starter exists from here: one first asked for after `shutdown` has marked the server would be born stopped, and the
+            # work just taken would never begin.
+            if self._starter is None:
+                self._starter = ThreadStarter(self._start_failed)
             self._deferred.add(deferred)
             return True
 
@@ -450,7 +454,9 @@ class Server:
 
     def _wait_for_deferred(self) -> None:
         deadline = time.monotonic() + self.DEFERRED_WAIT_S
+        # Marked and read in one step: a command that begins after this is refused, so the list read here is the last.
         with self._starter_lock:
+            self._is_shut_down = True
             pending = list(self._deferred)
         for deferred in pending:
             deferred.finished.wait(max(0.0, deadline - time.monotonic()))
@@ -699,8 +705,8 @@ class Server:
         # The engine's connection is closed (the hooks above): an answer still being worked out fails at its next command, and the wait
         # of its own (a measurement) is the only thing left to wait for.
         self._wait_for_deferred()
+        # Stopped only now: the work taken before the mark has been waited for, so its threads have been started.
         with self._starter_lock:
-            self._is_shut_down = True
             starter = self._starter
         self.answer_pool.stop()
         if starter is not None:

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import types
+import weakref
 
 import pytest
 
@@ -85,6 +87,8 @@ def test_a_hundred_contexts_one_after_the_other_leave_no_thread_behind():
     server.answer_pool.linger = 0.05
     for n in range(100):
         page = object.__new__(PageDispatcher)          # the page of a context that is opened ...
+        conn = types.SimpleNamespace(add_close_listener=lambda _l: None, remove_close_listener=lambda _l: None)
+        page.context = types.SimpleNamespace(browser=types.SimpleNamespace(conn=conn))          # where `page.conn` reads it
         entered, answered = threading.Event(), threading.Event()
         results = []
 
@@ -130,6 +134,116 @@ def test_an_answer_asked_after_the_shutdown_is_refused_and_never_hangs():
     deferred.begin(lambda result, failure: answered.append((result, failure)))
     assert deferred.finished.wait(BOUND_S), "the answer of a stopped server was neither given nor refused"
     assert not answered or isinstance(answered[0][1], ProtocolException), "answered %r" % (answered,)
+
+
+def test_a_thread_waiting_for_its_next_job_holds_nothing_of_the_last_one():
+    """The object, the parameters and the body of a command answered are not kept alive by the thread that answered it."""
+    server = Server()
+    server.answer_pool.linger = BOUND_S * 10
+
+    class Job:
+        def __call__(self):
+            pass
+    job = Job()
+    dropped = threading.Event()
+    watch = weakref.ref(job, lambda _ref: dropped.set())
+    try:
+        assert server.answer_pool.submit(job, lambda why: None)
+        del job
+        assert dropped.wait(BOUND_S), "the job is still alive while its thread waits for another: %r" % (watch(),)
+    finally:
+        server.shutdown()
+
+
+def test_after_a_burst_only_a_few_threads_wait_for_more():
+    """No ceiling on the threads at work; at most KEEP_IDLE of them stay once the work is over, however long they would linger."""
+    server = Server()
+    server.answer_pool.linger = BOUND_S * 10
+    count, keep = 100, server.answer_pool.KEEP_IDLE
+    entered = [threading.Event() for _ in range(count)]
+    release = threading.Event()
+    ended = threading.Semaphore(0)              # released once by every thread of the pool that ends
+    run = server.answer_pool._run
+
+    def run_and_say_so(first):
+        try:
+            run(first)
+        finally:
+            ended.release()
+    server.answer_pool._run = run_and_say_so
+    before = set(threading.enumerate())
+    threads = []
+    try:
+        for n in range(count):
+            def work(n=n):
+                entered[n].set()
+                release.wait(BOUND_S)
+            assert server.answer_pool.submit(work, lambda why: None)
+        assert all(e.wait(BOUND_S) for e in entered), "not every job began"
+        assert server.answer_pool.alive == count, "the pool counts %d threads for %d jobs at work" % (server.answer_pool.alive, count)
+        threads = [t for t in _pool_threads() if t not in before]
+        release.set()
+        over = sum(ended.acquire(timeout=BOUND_S) for _ in range(count - keep))
+        assert over == count - keep, "%d threads ended after the burst, expected %d" % (over, count - keep)
+        assert server.answer_pool.alive == keep and not ended.acquire(blocking=False), \
+            "the pool counts %d waiting threads after the burst, expected %d" % (server.answer_pool.alive, keep)
+    finally:
+        release.set()
+        server.shutdown()
+    assert not _join_all(threads), "threads of the pool outlived the shutdown"
+
+
+def _shutting_down_once_the_list_is_read(server, deferred):
+    """Call `server.shutdown` on a thread and return it once the shutdown is waiting for `deferred`: its list has been read."""
+    waiting = threading.Event()
+    real_wait = deferred.finished.wait
+
+    def wait(timeout=None):
+        if threading.current_thread() is closer:
+            waiting.set()
+        return real_wait(timeout)
+    deferred.finished.wait = wait
+    closer = threading.Thread(target=server.shutdown, name="the-closer", daemon=True)
+    closer.start()
+    assert waiting.wait(BOUND_S), "the shutdown never waited for the answer in flight"
+    return closer
+
+
+def test_a_command_that_begins_while_the_server_waits_for_the_others_is_refused():
+    """The list the shutdown waits for is the last one: nothing begins behind its back and is waited for by nobody."""
+    server = Server()
+    release = threading.Event()
+    first = server.later(lambda: release.wait(BOUND_S))
+    first.begin(lambda result, failure: None)
+    closer = _shutting_down_once_the_list_is_read(server, first)
+    ran = threading.Event()
+    late = server.later(ran.set)
+    try:
+        late.begin(lambda result, failure: None)
+        refused = late.finished.is_set() and late not in server._deferred
+    finally:
+        release.set()
+    closer.join(BOUND_S)
+    assert not closer.is_alive(), "the shutdown never ended"
+    assert refused and not ran.is_set(), "a command begun during the shutdown was taken (ran: %s)" % ran.is_set()
+
+
+def test_a_command_taken_before_the_shutdown_still_begins_and_is_waited_for():
+    """The first answer of a server that has started no thread yet, taken just before the shutdown: its thread is still made."""
+    server = Server()
+    answered = threading.Event()
+    deferred = server.later(lambda: 1)
+    submit = server.answer_pool.submit
+    closers = []
+
+    def submit_after_the_mark(job, could_not_start):
+        closers.append(_shutting_down_once_the_list_is_read(server, deferred))
+        return submit(job, could_not_start)
+    server.answer_pool.submit = submit_after_the_mark
+    deferred.begin(lambda result, failure: answered.set())
+    assert answered.wait(BOUND_S), "the command taken before the shutdown never began"
+    closers[0].join(BOUND_S)
+    assert not closers[0].is_alive(), "the shutdown never ended"
 
 
 def _through_a_transport(requests):
