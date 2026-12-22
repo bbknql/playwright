@@ -5116,5 +5116,16 @@
   "fix": "oss-invisible/playwright@ce823e99f078105343dc09c833b6b6acfe0d0b23",
   "pr": "oss-invisible/playwright#736",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_wheel_test_and_the_launch_matrix_run_in_a_round.py::test_every_workflow_started_by_another_refuses_a_publication_of_a_fork",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the workflows started by the `workflow_run` of publish asked only for the conclusion `success`, so a run of a workflow named `publish` in the pull request of a fork started them on its commit; held by test_the_fork_check_is_red_when_a_job_loses_its_guard and test_the_fork_check_is_red_on_a_new_workflow_with_no_guard",
+  "fix": "oss-invisible/playwright@bd098d76044af9c5d65a11cea85ea3b6c3ba5712",
+  "pr": "oss-invisible/playwright#739",
+  "added": "2026-12-22"
  }
 ]
