@@ -4981,7 +4981,7 @@
    "windows"
   ],
   "defect": "the host oracle left out of the verdict every file that only the thread of the catalogs opened, whatever its kind, so a data file that one engine alone opened there was not seen",
-  "fix": "oss-invisible/playwright@7b23ddaff879133c973d32049c1da98481fa9049",
+  "fix": "oss-invisible/playwright@560b01f10f711e173d8c134991bb4ce03afdb192",
   "pr": "oss-invisible/playwright#738",
   "added": "2026-12-22"
  }
