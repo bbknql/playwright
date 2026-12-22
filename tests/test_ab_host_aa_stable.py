@@ -321,6 +321,18 @@ def test_one_launch_where_another_thread_opened_the_file_is_enough_to_judge_it()
     assert report["verdict"] == "red" and file_leaves(report) == {"file." + CHECK_MUI}, sorted(file_leaves(report))
 
 
+def test_a_file_of_another_kind_that_the_thread_of_the_catalogs_opened_is_judged():
+    """Run 50956850522 (job 157309685856): the thread that opens the catalogs opens other files too (`sortdefault.nls`, in six launches of the 48 read). Only the `.mui`, the catalogs and the folders
+    above what it read are the check's; a file of another kind, or a folder above none of them, that one engine alone opens is red."""
+    module, folder = BS.join((SYS32, "speech", "common", "sapi.dll")), BS.join((SYS32, "drivers", "etc"))
+    strange = (BS.join(("c:", "windows", "win.ini")), BS.join(("c:", "windows", "globalization", "sorting", "sortdefault.nls")), BS.join((SYS32, "new.dat")), folder)
+    threads = {(0, 100, path): {"9"} for path in (module, *CHECKED, *strange)}
+    checked = {path for _pid, path in host.module_check_opens(threads, {0})}
+    assert checked == set(CHECKED), sorted(checked ^ set(CHECKED))
+    report = one_engine_only((*CHECKED, *strange), only_in(MEASURED, sorted(checked)))
+    assert report["verdict"] == "red" and file_leaves(report) == {"file." + path for path in strange}, sorted(file_leaves(report))
+
+
 def test_a_module_only_one_engine_loads_is_red_whoever_reads_its_signature():
     """Run 50956850522 (job 157309685856): a module is never the check's (the oracle leaves it out of `module_check`), so one only one engine loads stays red."""
     module = BS.join((SYS32, "taskschd.dll"))

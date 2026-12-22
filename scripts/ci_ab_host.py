@@ -56,8 +56,8 @@ ACCEPTED LOSSES (the rule of the host paths trades them for a verdict that does 
   * a path that one engine has in every measured launch and the other in only some of them is not red: always against sometimes is listed, never judged;
   * a reading tied to one seed is not judged: no path is compared seed by seed;
   * which index files (`*.pri`) of a package installed in WindowsApps the resource manager opens, and whether it loads `mrmdeploy.dll`, are listed, never red (the image's per-user cache decides them, outside the tree); a package that one engine reads in every measured launch and the other in none is red on its family leaf;
-  * the files and the folders that only Firefox's check of its loaded modules opens (the `.mui` and the catalogs of the modules, the folders above them: MODULE_CHECK below) are listed, never
-    red (how many modules a launch checks is the order of two idle runnables); the modules, and every path another thread opened too, are judged;
+  * the `.mui`, the catalogs and the folders above them and above the modules that only Firefox's check of its loaded modules opens (MODULE_CHECK below) are listed, never red (how many modules a
+    launch checks is the order of two idle runnables); the modules, every path another thread opened too, and every file of another kind are judged;
   * what happens only in the long launch (idle) is only listed: judging it would take two idle launches per engine;
   * the cause of the variable start of the pingsender is not known: whether a launch has it, how many, and what it spawns are listed, never red (a candidate whose pingsender starts in every launch where the 68's never does is not seen by the kinds; its paths and destinations are); no type of the pings is held, no preference for it;
   * how many processes of a kind a launch has is not compared (a candidate that spawns two gpu processes where the 68 spawns one is not seen): only that a kind is there in every launch of one
@@ -250,12 +250,15 @@ def mrt_chosen(path: str) -> bool:
 #: (`taskschd.dll.mui`, `sapi.dll.mui`, three catalogs, ...) in 23 of them; in the red round in the four launches of one run and in none of the other. The modules themselves did not vary.
 #: The thread is known by what it does, never by a name: it is the one that opens the catalogs.
 MODULE_CHECK = {
-    "judged": "the modules (every .dll, .exe, .drv, .ocx or .cpl, whoever opened it) and every path that another thread of the tree opened too",
-    "listed": "the files and the folders that only the thread that reads the signatures of the loaded modules opened: their .mui, their catalogs, the folders above them",
+    "judged": "the modules (every .dll, .exe, .drv, .ocx or .cpl, whoever opened it), every path that another thread of the tree opened too, and every file of another kind",
+    "listed": "what only the thread that reads the signatures of the loaded modules opened, of three kinds: a .mui, a catalog, a folder above a module, a .mui or a catalog it opened",
     "why": "how many of its loaded modules Firefox checks in a launch is the order of two idle runnables, 50 loads a pass and a pass more only when a module is loaded after the last one",
 }
 CATALOGS = "\\windows\\system32\\catroot\\"
 MODULE_FILE = re.compile(r"\.(?:dll|exe|drv|ocx|cpl)$")
+#: What the check opens next to a module: a `.mui` (or a stream of it), the folders and the files of the catalogs. The thread that opens a catalog opens files of other kinds too
+#: (`sortdefault.nls` in six launches of the 48): those are judged.
+NEXT_TO_A_MODULE = re.compile(r"\.mui(?::[^\\]*)?$|\\windows\\system32\\catroot2?(?:\\.*)?$")
 
 
 def module_check_only(fps: list) -> set:
@@ -1439,10 +1442,14 @@ class Lives:
 
 def module_check_opens(threads: dict, matched) -> set:
     """`{(pid, name)}` of the opens that only the thread that checks the loaded modules made (MODULE_CHECK), over the `threads` of a `Lives` and the lives `matched` to the tree: a thread that
-    opened a catalog of `catroot` checks signatures; what every open of comes from such a thread is the check's, a module's own file apart."""
+    opened a catalog of `catroot` checks signatures. Of what every open of comes from such a thread, the check's are the `.mui`, the catalogs (NEXT_TO_A_MODULE) and the folders above a module,
+    a `.mui` or a catalog that such a thread of the same process opened; a module's own file and a file of any other kind are not."""
     mine = {key: ids for key, ids in threads.items() if key[0] in matched}
     checkers = {(index, thread) for (index, _pid, name), ids in mine.items() if CATALOGS in name.lower() for thread in ids if thread is not None}
-    others = {(pid, name) for (index, pid, name), ids in mine.items() if MODULE_FILE.search(name.lower()) or any((index, thread) not in checkers for thread in ids)}
+    read = {(index, name.lower()) for (index, _pid, name), ids in mine.items() if any((index, thread) in checkers for thread in ids)}
+    folders = {(index, name[:at]) for index, name in read if MODULE_FILE.search(name) or NEXT_TO_A_MODULE.search(name) for at, char in enumerate(name) if char == "\\"}
+    others = {(pid, name) for (index, pid, name), ids in mine.items()
+              if not (NEXT_TO_A_MODULE.search(name.lower()) or (index, name.lower().rstrip("\\")) in folders) or any((index, thread) not in checkers for thread in ids)}
     return {(pid, name) for _index, pid, name in mine} - others
 
 
