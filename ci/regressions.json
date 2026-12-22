@@ -4511,5 +4511,27 @@
   "fix": "oss-invisible/playwright@6111fad602d7b61953a5d79728fde56fab31f513",
   "pr": "oss-invisible/playwright#738",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_threads_are_counted_as_objects_not_by_number.py::test_no_test_counts_threads_by_their_number",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "two tests of the lab's services counted the threads they started by their number, which the system gives again to a new thread once one ends: a thread of before that ended in between hid three workers of the DNS, and the round was red with 29 == 32 (run 50946332479, job 157274725515); the other way round it hides a thread left alive",
+  "fix": "oss-invisible/playwright@8aa53ae58c60061bef3138d12d3a931241cf710b",
+  "pr": "oss-invisible/playwright#736",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py::test_a_connection_left_open_that_the_site_has_not_accepted_yet_is_still_an_error_of_env",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fixture env of the lab's dual-stack proxies counted the site's threads and ends without waiting for the site to accept the connections its proxies had opened: one the system had completed and the site had not yet taken was counted nowhere, and a connection left open was no error (0 errors where 1 is expected, run 50946332479, job 157274725605)",
+  "fix": "oss-invisible/playwright@e99bd986276f218ab6e969f5ca1dbfa858b22220",
+  "pr": "oss-invisible/playwright#736",
+  "added": "2026-12-22"
  }
 ]
