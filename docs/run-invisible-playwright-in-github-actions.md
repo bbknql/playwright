@@ -56,6 +56,8 @@ jobs:
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@v6
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0t64 libasound2t64
       - name: Install
         run: uv pip install --system invisible-playwright
       - name: Run
@@ -212,8 +214,9 @@ the job through a residential proxy instead.
 quotas, rate limits and behaviour or timing are still yours to handle, and most cheap
 proxy pools are already blocked anyway.
 
-**Do I need a display or xvfb?** No. Run `headless=True`; a hosted runner has no display
-and none is needed.
+**Do I need a display or xvfb?** No display and no `xvfb-run`: run `headless=True`, which
+starts its own hidden screen. The `xvfb` package and the GTK and ALSA libraries have to be
+installed, as in the step above.
 
 ## Sources
 

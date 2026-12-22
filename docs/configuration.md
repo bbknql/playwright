@@ -78,6 +78,11 @@ row is for a specific situation.
 | `INVPW_CURSOR_ENGINE` | `python` (default, same as unset) or `off`. Any other value stops the launch with an error that lists these two |
 | `INVISIBLE_DOWNLOAD_DEADLINE` | Seconds allowed for one engine download, default `1800`. Raise it on a very slow link; `0` removes the bound |
 
+Where the home folder cannot be written (a container, a service account), set
+`XDG_CACHE_HOME` to a folder that can, even with `INVISIBLE_PLAYWRIGHT_CACHE_DIR` set:
+Firefox creates a cache folder under `$XDG_CACHE_HOME`, or under `~/.cache` when the variable
+is not set, and without it the launch waits until its timeout.
+
 A binary you already have is not an environment variable: pass it as
 `binary_path=` to `InvisiblePlaywright(...)`. That route skips the download, and the
 engine is still checked against the sealed build, so a different one is refused.

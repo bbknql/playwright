@@ -13,7 +13,8 @@ Search for "headless gets detected" and the top answer is almost always the same
 install Xvfb, run a real headful window, and the giveaway disappears. It is a folk fix
 built on a wrong premise. Headless mode is not the tell a serious stealth engine fixes;
 the fingerprint is. So `headless=True` already passes the checks people install Xvfb to
-escape, and Xvfb becomes an optional tool for a much narrower set of jobs.
+escape, and running your own Xvfb display becomes an optional step for a much narrower set of
+jobs. The Xvfb package is still needed: `headless=True` on Linux starts it for you.
 
 This page separates the two things that folk fix confuses: the display mode you run in,
 and the fingerprint the page reads. It shows the real API for both, the honest cases
@@ -120,11 +121,12 @@ comes from the patched engine either way.
 ## Installing Xvfb and a minimal container
 
 Whether you let `headless=True` spawn the display or run `headless=False` under
-`xvfb-run`, the one system package you need is the same:
+`xvfb-run`, a machine without a desktop needs the same packages: `xvfb libgtk-3-0t64 libasound2t64` (Debian 13, Ubuntu 24.04 and later; on Debian 12 and Ubuntu 22.04:
+`xvfb libgtk-3-0 libasound2`).
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y xvfb
+sudo apt-get install -y xvfb libgtk-3-0t64 libasound2t64
 ```
 
 In a container, install it in the image and you are done. There is nothing browser-side
@@ -134,7 +136,7 @@ to add, because the engine downloads itself on first use:
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.12.10 /uv /uvx /bin/
 RUN apt-get update \
- && apt-get install -y --no-install-recommends xvfb \
+ && apt-get install -y --no-install-recommends xvfb libgtk-3-0t64 libasound2t64 \
  && rm -rf /var/lib/apt/lists/*
 RUN uv pip install --system invisible-playwright
 COPY scrape.py .
@@ -173,9 +175,9 @@ you assume the display mode is the cause.
 
 The "headless is the giveaway, so use Xvfb" advice inverts the real picture. Here the
 fingerprint is what passes detection, `headless=True` already renders headed on a virtual
-display the wrapper manages for you, and Xvfb is an optional tool for the narrow case of a
+display the wrapper manages for you, and an Xvfb display of your own is for the narrow case of a
 real `headless=False` window on a machine with no monitor, usually for an extension or a
-page that behaves differently windowed. Install `xvfb`, decide between the two modes on
+page that behaves differently windowed. Install the packages, decide between the two modes on
 purpose, and remember that whichever you pick, the stealth is in the patched engine and
 the session is still won by a clean IP and human pacing.
 
@@ -203,7 +205,9 @@ datacenter IP and robotic pacing fail with a perfect browser. Supply a clean exi
 human rhythm.
 
 **How do I install Xvfb?** `sudo apt-get install -y xvfb`, or add it to your Docker image.
-That single package covers both the automatic virtual display and manual `xvfb-run`.
+That package covers both the automatic virtual display and manual `xvfb-run`; a machine without a
+desktop also needs the GTK and ALSA libraries: `xvfb libgtk-3-0t64 libasound2t64` (Debian 13, Ubuntu 24.04 and later; on Debian 12 and Ubuntu 22.04:
+`xvfb libgtk-3-0 libasound2`).
 
 ## Sources
 

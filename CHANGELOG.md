@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Response.headers_array()` has one entry for each `Set-Cookie` line, as Playwright documents. They were one entry, joined by newlines.
 - A popup that is still waiting to be ready when its context begins to close is no longer announced by a `page` event.
 
+### Documentation
+- The pages about servers and containers name the packages a Linux machine without a desktop needs, and the variable to set where
+  the home cannot be written (#635).
+
 ## [77.65.0] - 2026-12-22
 
 ### Version number
