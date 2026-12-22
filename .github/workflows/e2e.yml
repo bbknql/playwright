@@ -2678,7 +2678,7 @@ jobs:
       - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json and the slots it does not judge (DUALSTACK_MAIN_KNOWN, DUALSTACK_MAIN_UNJUDGED)
         shell: bash
         run: |
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+          python scripts/ci_git_network.py git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
           if git show origin/main:tests/gates/dualstack_known_differences.json > "$RUNNER_TEMP/known-main.json" 2>/dev/null; then
             echo "DUALSTACK_MAIN_KNOWN=$RUNNER_TEMP/known-main.json" >> "$GITHUB_ENV"
           else
@@ -3109,7 +3109,7 @@ jobs:
         run: python scripts/ci_lab_geoip.py build
       - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json and the slots it does not judge (DUALSTACK_MAIN_KNOWN, DUALSTACK_MAIN_UNJUDGED)
         run: |
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+          python scripts/ci_git_network.py git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
           if git show origin/main:tests/gates/dualstack_known_differences.json > "$RUNNER_TEMP/known-main.json" 2>/dev/null; then
             echo "DUALSTACK_MAIN_KNOWN=$RUNNER_TEMP/known-main.json" >> "$GITHUB_ENV"
           else
