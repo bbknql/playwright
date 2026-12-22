@@ -4984,5 +4984,71 @@
   "fix": "oss-invisible/playwright@560b01f10f711e173d8c134991bb4ce03afdb192",
   "pr": "oss-invisible/playwright#738",
   "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_questions_of_a_telemetry_process_of_the_cell_before_are_not_read_as_the_browser_that_took_its_number",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the questions of a process of the cell before were counted as the new browser's once its number went to a process of it",
+  "fix": "oss-invisible/playwright@51eba9ce9e7658c5f757daa3d34963ec614121d5",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_number_that_goes_from_a_browser_to_a_telemetry_process_of_the_run_is_read_by_the_life_of_each_event",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a number that passed from a browser process to a telemetry process of the run kept the group of the browser",
+  "fix": "oss-invisible/playwright@51eba9ce9e7658c5f757daa3d34963ec614121d5",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_number_that_goes_to_a_program_outside_the_run_takes_its_later_questions_out_of_the_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a number of the run that a program outside it took was still read as the run's",
+  "fix": "oss-invisible/playwright@51eba9ce9e7658c5f757daa3d34963ec614121d5",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_children_of_both_lives_of_a_number_of_the_run_are_of_the_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the second life of a number of the run was not a process of the run",
+  "fix": "oss-invisible/playwright@51eba9ce9e7658c5f757daa3d34963ec614121d5",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_an_event_with_no_time_of_a_number_of_a_tree_with_its_lives_is_a_lab_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "an event with no time was given to a process by its number alone",
+  "fix": "oss-invisible/playwright@51eba9ce9e7658c5f757daa3d34963ec614121d5",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_time_of_an_event_is_read_from_time_created",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the time of a DNS client event was not read, so an event could not be told from that of an earlier process with the same number",
+  "fix": "oss-invisible/playwright@51eba9ce9e7658c5f757daa3d34963ec614121d5",
+  "pr": "oss-invisible/playwright#738",
+  "added": "2026-12-22"
  }
 ]
