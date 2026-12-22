@@ -308,8 +308,6 @@ def test_the_checker_of_the_publish_workflow_catches_a_workflow_that_does_not_st
     assert problems and "does not start on a push of tags" in problems[0], problems
 
 
-@pytest.mark.skipif(not (_REPO / "PUBLISHED.json").exists(),
-                    reason="not a source checkout")
 def _workers_of_the_suite(text: str) -> list[str]:
     """How each command of a workflow that runs the whole suite gives the files to the workers: ``-n``, ``--dist`` and ``--max-worker-restart`` with their values, in the order written."""
     commands = [line.split("run:", 1)[-1].strip() for line in map(_strip_comment, text.splitlines())]
@@ -326,6 +324,8 @@ def test_the_suite_before_the_upload_runs_on_the_workers_of_a_round():
     assert _workers_of_the_suite("        run: python -m pytest -q\n") == [""], "one process is seen as such"
 
 
+@pytest.mark.skipif(not (_REPO / "PUBLISHED.json").exists(),
+                    reason="not a source checkout")
 def test_the_ledger_records_what_actually_shipped():
     """The gate compares against this. An absent or empty one is how a content
     change waves itself through as 'release 1'."""
